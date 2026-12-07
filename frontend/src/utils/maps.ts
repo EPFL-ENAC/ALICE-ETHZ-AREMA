@@ -545,7 +545,7 @@ export const style: StyleSpecification = {
       source: 'flax',
       'source-layer': 'Flax_2025',
       paint: {
-        'circle-color': 'rgb(255, 251, 0)',
+        'circle-color': 'rgb(121, 134, 203)',
         'circle-opacity': 0.5,
         'circle-radius': [
           'interpolate',
@@ -572,7 +572,7 @@ export const style: StyleSpecification = {
             30,
           ],
         ],
-        'circle-stroke-color': 'rgb(231, 197, 2)',
+        'circle-stroke-color': 'rgb(48, 63, 159)',
         'circle-stroke-width': 0.2,
       },
       layout: {
@@ -585,7 +585,7 @@ export const style: StyleSpecification = {
       source: 'flax_eu',
       'source-layer': 'listFlax_EU_4326_2026',
       paint: {
-        'circle-color': 'rgb(255, 251, 0)',
+        'circle-color': 'rgb(121, 134, 203)',
         'circle-opacity': 0.5,
         'circle-radius': [
           'interpolate',
@@ -612,7 +612,7 @@ export const style: StyleSpecification = {
             30,
           ],
         ],
-        'circle-stroke-color': 'rgb(231, 197, 2)',
+        'circle-stroke-color': 'rgb(48, 63, 159)',
         'circle-stroke-width': 0.2,
       },
       layout: {

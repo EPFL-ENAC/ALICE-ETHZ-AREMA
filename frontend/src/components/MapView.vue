@@ -260,7 +260,7 @@ const mapColors: { [key: string]: string } = {
   stroh: 'orange-13',
   hemp: 'green-13',
   woods: 'green-9',
-  flax: 'yellow-13',
+  flax: 'indigo-4',
   sheep: 'blue-6',
   reynoutria_japonica: 'purple-6',
   demolition: 'blue-8',
