@@ -8,7 +8,7 @@ export default {
     hemp: 'Hemp',
     kalkstein: 'Limestone',
     konglomerat: 'Conglomerate',
-    other_fibers: 'Other Fibers',
+    other_fibers: 'Other Fibres',
     // ramming_earth: 'Ramming Earth',
     reynoutria_japonica: 'Reynoutria Japonica',
     rock: 'Rock',
