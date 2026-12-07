@@ -1,14 +1,14 @@
 export default {
   maps: {
     // adobe_earth: 'Adobe Earth',
-    corn: 'Corn',
+    flax: 'Flax',
     demolition: 'Demolition',
     earth: 'Earth',
     hartgestein: 'Hard stone',
     hemp: 'Hemp',
     kalkstein: 'Limestone',
     konglomerat: 'Conglomerate',
-    other_fibers: 'Other Fibers',
+    other_fibers: 'Other Fibres',
     // ramming_earth: 'Ramming Earth',
     reynoutria_japonica: 'Reynoutria Japonica',
     rock: 'Rock',

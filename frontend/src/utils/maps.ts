@@ -12,7 +12,7 @@ setWorkerUrl(maplibreWorkerUrl);
 const protocol = new Protocol();
 addProtocol('pmtiles', protocol.tile);
 
-const mapsUrl = `${cdnUrl}/arema/maps/2026-10-29T17:50`;
+const mapsUrl = `${cdnUrl}/arema/maps/2026-12-07T11:16`;
 
 export interface Range {
   min: number;
@@ -195,13 +195,13 @@ export const style: StyleSpecification = {
       type: 'vector',
       url: `pmtiles://${mapsUrl}/geojson/listHemp_EU_4326_2026.pmtiles`,
     },
-    corn: {
+    flax: {
       type: 'vector',
-      url: `pmtiles://${mapsUrl}/geojson/Mais_2025.pmtiles`,
+      url: `pmtiles://${mapsUrl}/geojson/Flax_2025.pmtiles`,
     },
-    corn_eu: {
+    flax_eu: {
       type: 'vector',
-      url: `pmtiles://${mapsUrl}/geojson/listCorn_EU_4326_2026.pmtiles`,
+      url: `pmtiles://${mapsUrl}/geojson/listFlax_EU_4326_2026.pmtiles`,
     },
     sheep: {
       type: 'vector',
@@ -540,12 +540,12 @@ export const style: StyleSpecification = {
       },
     },
     {
-      id: 'corn',
+      id: 'flax',
       type: 'circle',
-      source: 'corn',
-      'source-layer': 'Mais_2025',
+      source: 'flax',
+      'source-layer': 'Flax_2025',
       paint: {
-        'circle-color': 'rgb(255, 251, 0)',
+        'circle-color': 'rgb(121, 134, 203)',
         'circle-opacity': 0.5,
         'circle-radius': [
           'interpolate',
@@ -572,7 +572,7 @@ export const style: StyleSpecification = {
             30,
           ],
         ],
-        'circle-stroke-color': 'rgb(231, 197, 2)',
+        'circle-stroke-color': 'rgb(48, 63, 159)',
         'circle-stroke-width': 0.2,
       },
       layout: {
@@ -580,12 +580,12 @@ export const style: StyleSpecification = {
       },
     },
     {
-      id: 'corn-eu',
+      id: 'flax-eu',
       type: 'circle',
-      source: 'corn_eu',
-      'source-layer': 'listCorn_EU_4326_2026',
+      source: 'flax_eu',
+      'source-layer': 'listFlax_EU_4326_2026',
       paint: {
-        'circle-color': 'rgb(255, 251, 0)',
+        'circle-color': 'rgb(121, 134, 203)',
         'circle-opacity': 0.5,
         'circle-radius': [
           'interpolate',
@@ -612,7 +612,7 @@ export const style: StyleSpecification = {
             30,
           ],
         ],
-        'circle-stroke-color': 'rgb(231, 197, 2)',
+        'circle-stroke-color': 'rgb(48, 63, 159)',
         'circle-stroke-width': 0.2,
       },
       layout: {

@@ -14,7 +14,7 @@ taxonomy:
           it: Tipo
         children:
           - id: earth
-            names: 
+            names:
               en: Earth
               de: Erde
               fr: Terre
@@ -42,7 +42,7 @@ taxonomy:
               fr: Paille
               it: Paglia
             descriptions:
-              en: "Straw is a natural fiber derived from cereal plants, commonly used in construction for its availability and thermal properties."
+              en: "Straw is a natural fibre derived from cereal plants, commonly used in construction for its availability and thermal properties."
               de: "Stroh ist eine natürliche Faser, die aus Getreidepflanzen gewonnen wird und aufgrund seiner Verfügbarkeit und thermischen Eigenschaften häufig im Bauwesen verwendet wird."
               fr: "La paille est une fibre naturelle dérivée des plantes céréaliers, couramment utilisée dans la construction pour sa disponibilité et ses propriétés thermiques."
               it: "La paglia è una fibra naturale derivata dalle piante cerealicole, comunemente usata nella costruzione per la sua disponibilità e proprietà termiche."
@@ -53,7 +53,7 @@ taxonomy:
               fr: Chanvre
               it: Canapa
             descriptions:
-              en: "Hemp is a versatile natural fiber derived from the Cannabis sativa plant, used in construction for its strength, durability, and sustainability."
+              en: "Hemp is a versatile natural fibre derived from the Cannabis sativa plant, used in construction for its strength, durability, and sustainability."
               de: "Hanf ist eine vielseitige natürliche Faser, die aus der Cannabis sativa-Pflanze gewonnen wird und aufgrund ihrer Stärke, Haltbarkeit und Nachhaltigkeit im Bauwesen verwendet wird."
               fr: "Le chanvre est une fibre naturelle polyvalente dérivée de la plante Cannabis sativa, utilisée dans la construction pour sa résistance, sa durabilité et sa durabilité."
               it: "La canapa è una fibra naturale versatile derivata dalla pianta di Cannabis sativa, utilizzata nella costruzione per la sua resistenza, durata e sostenibilità."
@@ -75,7 +75,7 @@ taxonomy:
               fr: "Autres fibres"
               it: "Altre fibre"
             descriptions:
-              en: "Other natural fibers used in construction, such as jute, coir, or flax, valued for their sustainability and thermal properties."
+              en: "Other natural fibres used in construction, such as jute, coir, or flax, valued for their sustainability and thermal properties."
               de: "Andere natürliche Fasern, die im Bauwesen verwendet werden, wie Jute, Kokos oder Flachs, geschätzt für ihre Nachhaltigkeit und thermischen Eigenschaften."
               fr: "D'autres fibres naturelles utilisées dans la construction, telles que le jute, la fibre de coco ou le lin, appréciées pour leur durabilité et leurs propriétés thermiques."
               it: "Altre fibre naturali usate nella costruzione, come juta, fibra di cocco o lino, apprezzate per la loro sostenibilità e proprietà termiche."

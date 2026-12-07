@@ -224,7 +224,7 @@ const mapMenu = ref<MapNode[]>([
   { id: 'woods' },
   {
     id: 'other_fibers',
-    children: [{ id: 'corn' }, { id: 'sheep' }, { id: 'reynoutria_japonica' }],
+    children: [{ id: 'flax' }, { id: 'sheep' }, { id: 'reynoutria_japonica' }],
   },
   { id: 'demolition' },
 ]);
@@ -240,7 +240,7 @@ const showMap = ref<{ [key: string]: boolean }>({
   stroh: false,
   hemp: false,
   woods: false,
-  corn: false,
+  flax: false,
   sheep: false,
   reynoutria_japonica: false,
   demolition: false,
@@ -260,7 +260,7 @@ const mapColors: { [key: string]: string } = {
   stroh: 'orange-13',
   hemp: 'green-13',
   woods: 'green-9',
-  corn: 'yellow-13',
+  flax: 'indigo-4',
   sheep: 'blue-6',
   reynoutria_japonica: 'purple-6',
   demolition: 'blue-8',
