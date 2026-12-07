@@ -12,7 +12,126 @@ setWorkerUrl(maplibreWorkerUrl);
 const protocol = new Protocol();
 addProtocol('pmtiles', protocol.tile);
 
-const mapsUrl = `${cdnUrl}/arema/maps/2026-09-02T10:02`;
+const mapsUrl = `${cdnUrl}/arema/maps/2026-10-29T17:50`;
+
+export interface Range {
+  min: number;
+  max: number;
+}
+
+// Continuous soil rasters, rendered with a stepped colormap that can be filtered by value range
+// (initial filter defaults to the full range)
+export const soilRasters: Record<
+  string,
+  Range & {
+    file: string;
+    step: number;
+    color: [number, number, number];
+    initial?: Range;
+    percent?: boolean;
+  }
+> = {
+  soil_cec: {
+    file: 'cec_soil_4326_cog.tif',
+    min: 0,
+    max: 115,
+    step: 1,
+    color: [93, 64, 55],
+    initial: { min: 20, max: 115 },
+  },
+  soil_fines: {
+    file: 'Fines_Fraction_60_120_4326_cog.tif',
+    percent: true,
+    min: 0.1,
+    max: 0.75,
+    step: 0.01,
+    color: [230, 74, 25],
+  },
+  soil_gravel: {
+    file: 'gravel_mass_percent_60_100_4326_cog.tif',
+    percent: true,
+    min: 0,
+    max: 0.95,
+    step: 0.01,
+    color: [97, 97, 97],
+  },
+  soil_sand: {
+    file: 'Sand_update_mass_percent_60_120_4326_cog.tif',
+    percent: true,
+    min: 0.05,
+    max: 0.78,
+    step: 0.01,
+    color: [255, 160, 0],
+  },
+};
+
+// Tiles URL of a soil raster: values outside the range fall in no colormap interval, so are transparent
+export function soilTiles(id: string, range: Range, format = 'webp'): string {
+  const { file, min, max, color } = soilRasters[id]!;
+  const n = 10;
+  const intervals = [];
+  for (let i = 0; i < n; i++) {
+    const from = Math.max(min + ((max - min) * i) / n, range.min);
+    const to = Math.min(min + ((max - min) * (i + 1)) / n, range.max);
+    if (from >= to) continue;
+    const t = 0.2 + (0.8 * (i + 1)) / n; // from light to full color
+    intervals.push([
+      [from, to],
+      [...color.map((c) => Math.round(255 + (c - 255) * t)), 255],
+    ]);
+  }
+  return `${baseUrl}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.${format}?bidx=1&url=${mapsUrl}/raster/${file}&colormap=${encodeURIComponent(JSON.stringify(intervals))}`;
+}
+
+// Value of a soil raster at a position, null when nodata or outside of the raster bounds
+export async function soilValue(id: string, lng: number, lat: number): Promise<number | null> {
+  const { file } = soilRasters[id]!;
+  const res = await fetch(
+    `${baseUrl}/cog/point/${lng},${lat}?bidx=1&url=${mapsUrl}/raster/${file}`,
+  );
+  return res.ok ? (((await res.json()) as { values: (number | null)[] }).values[0] ?? null) : null;
+}
+
+// Intersection of the filtered soil rasters: a pixel is kept when it is visible (in range) in every one
+export const soilIntersectColor: [number, number, number] = [106, 27, 154]; // quasar purple-8
+
+export function soilIntersectTiles(ranges: Record<string, Range>): string {
+  return `soilintersect://{z}/{x}/{y}?r=${encodeURIComponent(JSON.stringify(ranges))}`;
+}
+
+addProtocol('soilintersect', async ({ url }, abort) => {
+  const [, z, x, y, r] = url.match(/^soilintersect:\/\/(\d+)\/(\d+)\/(\d+)\?r=(.*)$/)!;
+  const ranges = JSON.parse(decodeURIComponent(r!)) as Record<string, Range>;
+  // png, not webp: lossy alpha would blur the in/out of range mask
+  const images = await Promise.all(
+    Object.entries(ranges).map(async ([id, range]) => {
+      const tile = soilTiles(id, range, 'png')
+        .replace('{z}', z!)
+        .replace('{x}', x!)
+        .replace('{y}', y!);
+      const res = await fetch(tile, { signal: abort.signal });
+      return res.ok ? createImageBitmap(await res.blob()) : null; // outside of raster bounds
+    }),
+  );
+  const size = 256;
+  const canvas = new OffscreenCanvas(size, size);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  const out = ctx.createImageData(size, size);
+  if (images.length && images.every((img) => img)) {
+    const alphas = images.map((img) => {
+      ctx.clearRect(0, 0, size, size);
+      ctx.drawImage(img!, 0, 0, size, size);
+      return ctx.getImageData(0, 0, size, size).data;
+    });
+    for (let i = 3; i < out.data.length; i += 4) {
+      if (alphas.every((a) => a[i]! > 0)) {
+        out.data.set([...soilIntersectColor, 255], i - 3);
+      }
+    }
+  }
+  ctx.putImageData(out, 0, 0);
+  return { data: await (await canvas.convertToBlob()).arrayBuffer() };
+});
 
 export const style: StyleSpecification = {
   version: 8,
@@ -102,20 +221,27 @@ export const style: StyleSpecification = {
       ],
       tileSize: 256,
     },
-    ramming_earth: {
-      type: 'raster',
-      tiles: [
-        `${baseUrl}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.webp?rescale=0,254&colormap_name=reds_r&bidx=1&url=${mapsUrl}/raster/Stampflehm_2056_30-60_Clay_CEC_v10_4326_cog.tif`,
-      ],
-      tileSize: 256,
-    },
-    adobe_earth: {
-      type: 'raster',
-      tiles: [
-        `${baseUrl}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.webp?rescale=0,254&colormap_name=rdpu_r&bidx=1&url=${mapsUrl}/raster/Torchis_2056_30-60_Clay_CEC_v2_4326_cog.tif`,
-      ],
-      tileSize: 256,
-    },
+    // ramming_earth: {
+    //   type: 'raster',
+    //   tiles: [
+    //     `${baseUrl}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.webp?rescale=0,254&colormap_name=reds_r&bidx=1&url=${mapsUrl}/raster/Stampflehm_2056_30-60_Clay_CEC_v10_4326_cog.tif`,
+    //   ],
+    //   tileSize: 256,
+    // },
+    // adobe_earth: {
+    //   type: 'raster',
+    //   tiles: [
+    //     `${baseUrl}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.webp?rescale=0,254&colormap_name=rdpu_r&bidx=1&url=${mapsUrl}/raster/Torchis_2056_30-60_Clay_CEC_v2_4326_cog.tif`,
+    //   ],
+    //   tileSize: 256,
+    // },
+    ...Object.fromEntries(
+      Object.entries(soilRasters).map(([id, r]) => [
+        id,
+        { type: 'raster', tiles: [soilTiles(id, r.initial ?? r)], tileSize: 256 } as const,
+      ]),
+    ),
+    soil_intersect: { type: 'raster', tiles: [soilIntersectTiles({})], tileSize: 256 },
     reynoutria_japonica: {
       type: 'vector',
       url: `pmtiles://${mapsUrl}/geojson/Reynoutria_Japonica_2026_2025.pmtiles`,
@@ -581,27 +707,45 @@ export const style: StyleSpecification = {
         visibility: 'none',
       },
     },
-    {
-      id: 'ramming_earth',
-      type: 'raster',
-      source: 'ramming_earth',
+    // {
+    //   id: 'ramming_earth',
+    //   type: 'raster',
+    //   source: 'ramming_earth',
+    //   paint: {
+    //     'raster-opacity': 0.5,
+    //   },
+    //   layout: {
+    //     visibility: 'none',
+    //   },
+    // },
+    // {
+    //   id: 'adobe_earth',
+    //   type: 'raster',
+    //   source: 'adobe_earth',
+    //   paint: {
+    //     'raster-opacity': 0.5,
+    //   },
+    //   layout: {
+    //     visibility: 'none',
+    //   },
+    // },
+    ...Object.keys(soilRasters).map((id) => ({
+      id,
+      type: 'raster' as const,
+      source: id,
       paint: {
-        'raster-opacity': 0.5,
+        'raster-opacity': 0.4,
       },
       layout: {
-        visibility: 'none',
+        visibility: 'none' as const,
       },
-    },
+    })),
     {
-      id: 'adobe_earth',
+      id: 'soil_intersect',
       type: 'raster',
-      source: 'adobe_earth',
-      paint: {
-        'raster-opacity': 0.5,
-      },
-      layout: {
-        visibility: 'none',
-      },
+      source: 'soil_intersect',
+      paint: { 'raster-opacity': 0.6 },
+      layout: { visibility: 'none' },
     },
   ],
 };

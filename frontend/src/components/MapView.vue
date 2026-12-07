@@ -86,19 +86,55 @@
           {{ t(`maps.${map}`) }}
         </span>
       </template>
+      <template v-for="(raster, id) in soilRasters" :key="`range-${id}`">
+        <div v-if="showMap[id]" class="q-px-sm" style="width: 300px">
+          <div class="text-caption text-secondary">{{ t(`maps_descriptions.${id}`) }}</div>
+          <q-range
+            v-model="soilRanges[id]"
+            :min="raster.min"
+            :max="raster.max"
+            :step="raster.step"
+            :color="mapColors[id]"
+            :aria-label="t(`maps.${id}`)"
+            :left-label-value="formatSoilValue(raster.percent, soilRanges[id]!.min)"
+            :right-label-value="formatSoilValue(raster.percent, soilRanges[id]!.max)"
+            label
+            dense
+            @change="onSoilRange(id)"
+          />
+        </div>
+      </template>
+      <div v-if="soilShown.length > 1" class="q-px-sm">
+        <q-toggle
+          v-model="soilIntersect"
+          :label="t('maps_descriptions.soil_intersect')"
+          color="purple-8"
+          keep-color
+          dense
+          class="text-caption text-secondary"
+          @update:model-value="updateSoilIntersect"
+        />
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { marked } from 'marked';
+import MarkdownIt from 'markdown-it';
 import '@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css';
 import '@maplibre/maplibre-gl-geocoder/dist/maplibre-gl-geocoder.css';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { style } from '../utils/maps';
+import {
+  style,
+  soilRasters,
+  soilTiles,
+  soilIntersectTiles,
+  soilValue,
+  type Range,
+} from '../utils/maps';
 import type { Point } from 'geojson';
 import { type FeatureCollection } from 'geojson';
-import type { GeoJSONSource, MapMouseEvent } from 'maplibre-gl';
+import type { GeoJSONSource, MapMouseEvent, RasterTileSource } from 'maplibre-gl';
 import type { Feature } from 'geojson';
 import {
   AttributionControl,
@@ -141,6 +177,8 @@ interface MapNode {
   children?: MapNode[];
 }
 
+const md = new MarkdownIt({ html: false });
+
 const color = '#dd4b39'; // accent color
 const el = document.createElement('div');
 el.innerHTML = `
@@ -165,7 +203,11 @@ const isVisible = ref(false);
 const mapMenu = ref<MapNode[]>([
   {
     id: 'earth',
-    children: [{ id: 'ramming_earth' }, { id: 'adobe_earth' }],
+    children: [
+      // { id: 'ramming_earth' },
+      // { id: 'adobe_earth' },
+      ...Object.keys(soilRasters).map((id) => ({ id })),
+    ],
   },
   {
     id: 'rock',
@@ -187,8 +229,9 @@ const mapMenu = ref<MapNode[]>([
   { id: 'demolition' },
 ]);
 const showMap = ref<{ [key: string]: boolean }>({
-  ramming_earth: false,
-  adobe_earth: false,
+  // ramming_earth: false,
+  // adobe_earth: false,
+  ...Object.fromEntries(Object.keys(soilRasters).map((id) => [id, false])),
   hartgestein: false,
   kalkstein: false,
   konglomerat: false,
@@ -203,8 +246,12 @@ const showMap = ref<{ [key: string]: boolean }>({
   demolition: false,
 });
 const mapColors: { [key: string]: string } = {
-  ramming_earth: 'red-9',
-  adobe_earth: 'purple-9',
+  // ramming_earth: 'red-9',
+  // adobe_earth: 'purple-9',
+  soil_cec: 'brown-7',
+  soil_fines: 'deep-orange-7',
+  soil_gravel: 'grey-7',
+  soil_sand: 'amber-8',
   hartgestein: 'blue-8',
   kalkstein: 'blue-grey-7',
   konglomerat: 'light-green-9',
@@ -218,6 +265,18 @@ const mapColors: { [key: string]: string } = {
   reynoutria_japonica: 'purple-6',
   demolition: 'blue-8',
 };
+
+const soilRanges = ref<Record<string, Range>>(
+  Object.fromEntries(
+    Object.entries(soilRasters).map(([id, r]) => [
+      id,
+      { ...(r.initial ?? { min: r.min, max: r.max }) },
+    ]),
+  ),
+);
+
+const soilIntersect = ref(false);
+const soilShown = computed(() => Object.keys(soilRasters).filter((id) => showMap.value[id]));
 
 const hasLegend = computed(() => {
   return Object.keys(showMap.value).some((m) => showMap.value[m]);
@@ -296,6 +355,8 @@ function initMap() {
         '© <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>, <a href="https://sc.ibi.ethz.ch/en/" target="_blank">IBI SC</a>, <a href="https://www.epfl.ch/labs/alice/" target="_blank">ENAC ALICE</a>',
     }),
   );
+
+  map.value.on('click', (e) => void showSoilValues(e));
 
   map.value.on('load', () => {
     Object.keys(EntityTypeSymbols).forEach((entityType) => {
@@ -434,17 +495,15 @@ function displayFeatures() {
         console.warn('Source "entities" is not a GeoJSON source, cannot get cluster zoom.');
         return;
       }
-      void geoSource
-        .getClusterExpansionZoom(clusterId)
-        .then((zoom: number) => {
-          if (!map.value) {
-            return;
-          }
-          map.value.easeTo({
-            center: (features[0]?.geometry as Point).coordinates as [number, number],
-            zoom,
-          });
+      void geoSource.getClusterExpansionZoom(clusterId).then((zoom: number) => {
+        if (!map.value) {
+          return;
+        }
+        map.value.easeTo({
+          center: (features[0]?.geometry as Point).coordinates as [number, number],
+          zoom,
         });
+      });
     });
 
     // When a click event occurs on a feature in
@@ -542,9 +601,8 @@ function showPopup(e: MapMouseEvent) {
     divContainer.appendChild(nameContainer);
     const descriptionContainer = document.createElement('div');
     descriptionContainer.classList.add('fade-text', 'marked');
-    descriptionContainer.innerHTML = marked.parse(
-      feature.properties?.description ? feature.properties?.description : '',
-    );
+    // html: false escapes raw HTML; markdown-it also rejects javascript:/data: links
+    descriptionContainer.innerHTML = md.render(feature.properties?.description ?? '');
     divContainer.appendChild(descriptionContainer);
     return divContainer;
   };
@@ -577,6 +635,52 @@ function onDocument(feature: Feature) {
   });
 }
 
+function formatSoilValue(percent: boolean | undefined, value: number) {
+  return percent ? `${Math.round(value * 100)}%` : `${Math.round(value * 10) / 10}`;
+}
+
+// Popup with the values of the shown soil layers at the clicked position (entities have their own popup)
+async function showSoilValues(e: MapMouseEvent) {
+  if (!map.value || !soilShown.value.length) return;
+  const entityLayers = ['entities-clusters', 'entities-unclustered-point'].filter((l) =>
+    map.value?.getLayer(l),
+  );
+  if (map.value.queryRenderedFeatures(e.point, { layers: entityLayers }).length) return;
+  const { lng, lat } = e.lngLat;
+  const ids = soilShown.value;
+  const values = await Promise.all(ids.map((id) => soilValue(id, lng, lat)));
+  if (values.every((value) => value === null)) return;
+  const rows = ids.map((id, i) => {
+    const value = values[i]!;
+    const row = document.createElement('div');
+    row.textContent = `${t(`maps.${id}`)}: ${value === null ? '-' : formatSoilValue(soilRasters[id]!.percent, value)}`;
+    return row;
+  });
+  const container = document.createElement('div');
+  container.append(...rows);
+  if (map.value) new Popup().setLngLat(e.lngLat).setDOMContent(container).addTo(map.value);
+}
+
+function onSoilRange(id: string) {
+  map.value?.getSource<RasterTileSource>(id)?.setTiles([soilTiles(id, soilRanges.value[id]!)]);
+  updateSoilIntersect();
+}
+
+// When on, the shown soil layers are replaced by their intersection
+function updateSoilIntersect() {
+  const on = soilIntersect.value && soilShown.value.length > 1;
+  soilShown.value.forEach((id) =>
+    map.value?.setLayoutProperty(id, 'visibility', on ? 'none' : 'visible'),
+  );
+  if (on) {
+    const ranges = Object.fromEntries(soilShown.value.map((id) => [id, soilRanges.value[id]!]));
+    map.value
+      ?.getSource<RasterTileSource>('soil_intersect')
+      ?.setTiles([soilIntersectTiles(ranges)]);
+  }
+  map.value?.setLayoutProperty('soil_intersect', 'visibility', on ? 'visible' : 'none');
+}
+
 function onShowMap(name: string) {
   map.value
     ?.getLayersOrder()
@@ -584,6 +688,7 @@ function onShowMap(name: string) {
     .forEach((layerId) => {
       map.value?.setLayoutProperty(layerId, 'visibility', showMap.value[name] ? 'visible' : 'none');
     });
+  if (name in soilRasters) updateSoilIntersect();
 }
 </script>
 
