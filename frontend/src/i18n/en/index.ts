@@ -1,7 +1,7 @@
 export default {
   maps: {
     // adobe_earth: 'Adobe Earth',
-    corn: 'Corn',
+    flax: 'Flax',
     demolition: 'Demolition',
     earth: 'Earth',
     hartgestein: 'Hard stone',
