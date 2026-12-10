@@ -12,7 +12,7 @@ setWorkerUrl(maplibreWorkerUrl);
 const protocol = new Protocol();
 addProtocol('pmtiles', protocol.tile);
 
-const mapsUrl = `${cdnUrl}/arema/maps/2026-12-07T11:16`;
+const mapsUrl = `${cdnUrl}/arema/maps/2026-12-10T15:44`;
 
 export interface Range {
   min: number;
@@ -48,7 +48,7 @@ export const soilRasters: Record<
     color: [230, 74, 25],
   },
   soil_gravel: {
-    file: 'gravel_mass_percent_60_100_4326_cog.tif',
+    file: 'True_gravel_mass_percent_60_100_filled_4326_cog.tif',
     percent: true,
     min: 0,
     max: 0.95,
