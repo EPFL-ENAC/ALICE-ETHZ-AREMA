@@ -23,7 +23,7 @@ from api.models.query import (
     TechnicalConstructionDraft,
     TechnicalConstructionResult,
 )
-from api.services.entity import EntityService
+from api.services.entity import WORKFLOW_FIELDS, EntityService
 from api.services.s3 import s3_client
 from api.services.search import EntityIndexer
 from api.utils.files import moveTempFile
@@ -157,7 +157,7 @@ class TechnicalConstructionService(EntityService):
 
     async def create(self, payload: TechnicalConstructionDraft, user: User = None) -> TechnicalConstruction:
         """Create a new technical construction"""
-        entity = TechnicalConstruction(**payload.model_dump())
+        entity = TechnicalConstruction(**payload.model_dump(exclude=WORKFLOW_FIELDS))
         entity.created_at = datetime.now(UTC)
         entity.updated_at = datetime.now(UTC)
         if user:
@@ -202,7 +202,7 @@ class TechnicalConstructionService(EntityService):
         # check edit permission
         if not self.can_edit(entity, user):
             raise HTTPException(status_code=403, detail="Not enough permissions")
-        for key, value in payload.model_dump().items():
+        for key, value in payload.model_dump(exclude=WORKFLOW_FIELDS).items():
             debug(key, value)
             if key not in [
                 "id",

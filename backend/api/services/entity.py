@@ -7,6 +7,9 @@ from api.db import AsyncSession
 from api.models.domain import Entity
 from api.services.mailer import Mailer
 
+# changed only through the _state, _assign and _index endpoints, never from a create/update payload
+WORKFLOW_FIELDS = {"state", "assigned_to", "assigned_at", "published_at", "published_by"}
+
 
 class EntityService:
     """Base service for entity operations"""

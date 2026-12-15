@@ -27,7 +27,7 @@ from api.models.query import (
     GroupByResult,
 )
 from api.services.building_elements import BuildingElementService
-from api.services.entity import EntityService
+from api.services.entity import WORKFLOW_FIELDS, EntityService
 from api.services.s3 import s3_client
 from api.services.search import EntityIndexer, EntityIndexService
 from api.utils.files import moveTempFile
@@ -228,7 +228,7 @@ class BuildingService(EntityService):
     async def create(self, payload: BuildingDraft, user: User = None) -> Building:
         """Create a new building"""
         entity = Building()
-        for key, value in payload.model_dump().items():
+        for key, value in payload.model_dump(exclude=WORKFLOW_FIELDS).items():
             if key not in [
                 "id",
                 "created_at",
@@ -295,7 +295,7 @@ class BuildingService(EntityService):
         # check edit permission
         if not self.can_edit(entity, user):
             raise HTTPException(status_code=403, detail="Not enough permissions")
-        for key, value in payload.model_dump().items():
+        for key, value in payload.model_dump(exclude=WORKFLOW_FIELDS).items():
             if key not in [
                 "id",
                 "created_at",
