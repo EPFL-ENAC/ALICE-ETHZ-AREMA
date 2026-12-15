@@ -35,3 +35,8 @@ def test_in_review_only_staff():
 def test_frozen_states_block_everyone():
     for state in ["locked", "to-delete", "to-unpublish"]:
         assert not any(can_edit(state, who) for who in [ADMIN, REVIEWER, CREATOR, CO_AUTHOR])
+
+
+def test_no_state_is_draft():
+    assert can_edit(None, CREATOR) and can_edit(None, CO_AUTHOR)
+    assert not can_edit(None, STRANGER)

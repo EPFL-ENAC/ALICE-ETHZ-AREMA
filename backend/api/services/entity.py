@@ -30,8 +30,8 @@ class EntityService:
             return False
         if "app-reviewer" in user.client_roles or "app-administrator" in user.client_roles:
             return True
-        # contributors only edit their own drafts
-        if entity.state != "draft":
+        # contributors only edit their own drafts (no state: legacy rows, treated as draft)
+        if entity.state and entity.state != "draft":
             return False
         authors = getattr(entity, "authors", None) or []
         return user.username == entity.created_by or f"user:{user.id}" in authors
