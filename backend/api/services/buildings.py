@@ -376,6 +376,13 @@ class BuildingService(EntityService):
         res = await be_service.find({"building_id": building_id}, [], [], [])
         bes = res.data
         updated_ids = [be.id for be in elements if be.id is not None]
+        # an element id from another building would let the caller overwrite it
+        own_ids = {be.id for be in bes}
+        foreign_ids = [be_id for be_id in updated_ids if be_id not in own_ids]
+        if foreign_ids:
+            raise HTTPException(
+                status_code=400, detail=f"Building elements {foreign_ids} do not belong to building {building_id}"
+            )
         # delete building elements that are not in the new list
         for be in bes:
             if be.id not in updated_ids:
