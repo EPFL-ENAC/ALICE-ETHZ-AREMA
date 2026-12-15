@@ -23,11 +23,16 @@ class EntityService:
         """Check if the user can edit the entity"""
         if user is None:
             return False
-        if user.username == entity.created_by:
-            return True
+        # frozen until moved back to draft through the _state endpoint (same rule as the admin app)
+        if entity.state in ["locked", "to-delete", "to-unpublish"]:
+            return False
         if "app-reviewer" in user.client_roles or "app-administrator" in user.client_roles:
             return True
-        return False
+        # contributors only edit their own drafts
+        if entity.state != "draft":
+            return False
+        authors = getattr(entity, "authors", None) or []
+        return user.username == entity.created_by or f"user:{user.id}" in authors
 
     async def assign(self, entity: Entity, assignee: str | None, user: User = None) -> Entity:
         """Assign the entity to a user"""

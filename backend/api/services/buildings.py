@@ -273,11 +273,6 @@ class BuildingService(EntityService):
         await self._apply_building_elements(entity.id, payload.building_elements)
         return entity
 
-    def can_edit(self, entity: Building, user: User) -> bool:
-        if entity.authors and f"user:{user.id}" in entity.authors:
-            return True
-        return super().can_edit(entity, user)
-
     async def update(self, id: int, payload: BuildingDraft, user: User = None) -> Building:
         """Update a building"""
         res = await self.session.exec(
