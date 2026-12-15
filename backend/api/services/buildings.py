@@ -27,10 +27,27 @@ from api.models.query import (
     GroupByResult,
 )
 from api.services.building_elements import BuildingElementService
-from api.services.entity import EntityService
+from api.services.entity import WORKFLOW_FIELDS, EntityService
 from api.services.s3 import s3_client
 from api.services.search import EntityIndexer, EntityIndexService
 from api.utils.files import moveTempFile
+
+
+def check_building_elements(elements: list[BuildingElementDraft], owned: dict[int, set[int]]) -> None:
+    """Reject element or element material ids that the building does not own: saving them would overwrite or
+    move rows of another building"""
+    for element in elements or []:
+        if element.id is not None and element.id not in owned:
+            raise HTTPException(
+                status_code=400, detail=f"Building element {element.id} does not belong to this building"
+            )
+        own_materials = owned.get(element.id, set())
+        for mat in element.materials or []:
+            if mat.id is not None and mat.id not in own_materials:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Building element material {mat.id} does not belong to this building element",
+                )
 
 
 class BuildingQueryBuilder(QueryBuilder):
@@ -227,8 +244,10 @@ class BuildingService(EntityService):
 
     async def create(self, payload: BuildingDraft, user: User = None) -> Building:
         """Create a new building"""
+        self.check_files(payload.files)
+        check_building_elements(payload.building_elements, {})
         entity = Building()
-        for key, value in payload.model_dump().items():
+        for key, value in payload.model_dump(exclude=WORKFLOW_FIELDS).items():
             if key not in [
                 "id",
                 "created_at",
@@ -273,13 +292,9 @@ class BuildingService(EntityService):
         await self._apply_building_elements(entity.id, payload.building_elements)
         return entity
 
-    def can_edit(self, entity: Building, user: User) -> bool:
-        if entity.authors and f"user:{user.id}" in entity.authors:
-            return True
-        return super().can_edit(entity, user)
-
     async def update(self, id: int, payload: BuildingDraft, user: User = None) -> Building:
         """Update a building"""
+        self.check_files(payload.files, id)
         res = await self.session.exec(
             select(Building)
             .where(Building.id == id)
@@ -295,7 +310,9 @@ class BuildingService(EntityService):
         # check edit permission
         if not self.can_edit(entity, user):
             raise HTTPException(status_code=403, detail="Not enough permissions")
-        for key, value in payload.model_dump().items():
+        # before any commit, so a rejected payload changes nothing
+        check_building_elements(payload.building_elements, await self._owned_elements(id))
+        for key, value in payload.model_dump(exclude=WORKFLOW_FIELDS).items():
             if key not in [
                 "id",
                 "created_at",
@@ -387,6 +404,20 @@ class BuildingService(EntityService):
                 await be_service.create(element)
             else:
                 await be_service.update(element.id, element)
+
+    async def _owned_elements(self, building_id: int) -> dict[int, set[int]]:
+        """Map each element id of the building to its element material ids"""
+        rows = await self.session.exec(
+            select(BuildingElement.id, BuildingElementMaterial.id)
+            .outerjoin(BuildingElementMaterial, BuildingElementMaterial.building_element_id == BuildingElement.id)
+            .where(BuildingElement.building_id == building_id)
+        )
+        owned = {}
+        for be_id, bem_id in rows.all():
+            owned.setdefault(be_id, set())
+            if bem_id is not None:
+                owned[be_id].add(bem_id)
+        return owned
 
     def _makeTags(self, entity: Building) -> list[str]:
         tags = []

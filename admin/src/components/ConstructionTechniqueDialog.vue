@@ -214,7 +214,7 @@ const termsAccepted = ref(false);
 const { markClean, confirmClose } = useDirtyGuard(() => [selected.value, buildingMaterials.value]);
 
 const isDraft = computed(() => {
-  return selected.value.state === 'draft';
+  return !selected.value.state || selected.value.state === 'draft';
 });
 
 const isValid = computed(() => {
