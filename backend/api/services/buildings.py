@@ -33,6 +33,23 @@ from api.services.search import EntityIndexer, EntityIndexService
 from api.utils.files import moveTempFile
 
 
+def check_building_elements(elements: list[BuildingElementDraft], owned: dict[int, set[int]]) -> None:
+    """Reject element or element material ids that the building does not own: saving them would overwrite or
+    move rows of another building"""
+    for element in elements or []:
+        if element.id is not None and element.id not in owned:
+            raise HTTPException(
+                status_code=400, detail=f"Building element {element.id} does not belong to this building"
+            )
+        own_materials = owned.get(element.id, set())
+        for mat in element.materials or []:
+            if mat.id is not None and mat.id not in own_materials:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Building element material {mat.id} does not belong to this building element",
+                )
+
+
 class BuildingQueryBuilder(QueryBuilder):
     def build_count_query_with_joins(self, filter):
         query = self.build_count_query()
@@ -228,6 +245,7 @@ class BuildingService(EntityService):
     async def create(self, payload: BuildingDraft, user: User = None) -> Building:
         """Create a new building"""
         self.check_files(payload.files)
+        check_building_elements(payload.building_elements, {})
         entity = Building()
         for key, value in payload.model_dump(exclude=WORKFLOW_FIELDS).items():
             if key not in [
@@ -292,6 +310,8 @@ class BuildingService(EntityService):
         # check edit permission
         if not self.can_edit(entity, user):
             raise HTTPException(status_code=403, detail="Not enough permissions")
+        # before any commit, so a rejected payload changes nothing
+        check_building_elements(payload.building_elements, await self._owned_elements(id))
         for key, value in payload.model_dump(exclude=WORKFLOW_FIELDS).items():
             if key not in [
                 "id",
@@ -373,13 +393,6 @@ class BuildingService(EntityService):
         res = await be_service.find({"building_id": building_id}, [], [], [])
         bes = res.data
         updated_ids = [be.id for be in elements if be.id is not None]
-        # an element id from another building would let the caller overwrite it
-        own_ids = {be.id for be in bes}
-        foreign_ids = [be_id for be_id in updated_ids if be_id not in own_ids]
-        if foreign_ids:
-            raise HTTPException(
-                status_code=400, detail=f"Building elements {foreign_ids} do not belong to building {building_id}"
-            )
         # delete building elements that are not in the new list
         for be in bes:
             if be.id not in updated_ids:
@@ -391,6 +404,20 @@ class BuildingService(EntityService):
                 await be_service.create(element)
             else:
                 await be_service.update(element.id, element)
+
+    async def _owned_elements(self, building_id: int) -> dict[int, set[int]]:
+        """Map each element id of the building to its element material ids"""
+        rows = await self.session.exec(
+            select(BuildingElement.id, BuildingElementMaterial.id)
+            .outerjoin(BuildingElementMaterial, BuildingElementMaterial.building_element_id == BuildingElement.id)
+            .where(BuildingElement.building_id == building_id)
+        )
+        owned = {}
+        for be_id, bem_id in rows.all():
+            owned.setdefault(be_id, set())
+            if bem_id is not None:
+                owned[be_id].add(bem_id)
+        return owned
 
     def _makeTags(self, entity: Building) -> list[str]:
         tags = []

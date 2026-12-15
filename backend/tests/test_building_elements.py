@@ -1,53 +1,34 @@
-import asyncio
-from types import SimpleNamespace
-
 import pytest
 from fastapi import HTTPException
 
-import api.services.buildings as buildings
-from api.models.query import BuildingElementDraft
+from api.models.query import BuildingElementDraft, BuildingElementMaterialDraft
+from api.services.buildings import check_building_elements
+
+# building owns element 10 with element material 100; 20 and 200 belong to another building
+OWNED = {10: {100}}
 
 
-class FakeElementService:
-    """Building 1 owns element 10; element 20 belongs to another building."""
-
-    calls: list = []
-
-    def __init__(self, session):
-        pass
-
-    async def find(self, filter, *args):
-        assert filter == {"building_id": 1}
-        return SimpleNamespace(data=[SimpleNamespace(id=10)])
-
-    async def update(self, id, element):
-        self.calls.append(("update", id))
-
-    async def create(self, element):
-        self.calls.append(("create", None))
-
-    async def delete(self, id):
-        self.calls.append(("delete", id))
+def element(id=None, *mat_ids):
+    mats = [BuildingElementMaterialDraft(id=m) for m in mat_ids]
+    return BuildingElementDraft.model_construct(id=id, materials=mats)
 
 
-def apply(monkeypatch, elements):
-    FakeElementService.calls = []
-    monkeypatch.setattr(buildings, "BuildingElementService", FakeElementService)
-    service = buildings.BuildingService(session=None)
-    asyncio.run(service._apply_building_elements(1, elements))
-    return FakeElementService.calls
-
-
-def element(id=None):
-    return BuildingElementDraft.model_construct(id=id, building_id=None)
-
-
-def test_updates_own_element(monkeypatch):
-    assert apply(monkeypatch, [element(10), element()]) == [("update", 10), ("create", None)]
-
-
-def test_rejects_foreign_element_before_any_change(monkeypatch):
+def rejected(elements, owned=OWNED):
     with pytest.raises(HTTPException) as e:
-        apply(monkeypatch, [element(20)])
-    assert e.value.status_code == 400
-    assert FakeElementService.calls == []
+        check_building_elements(elements, owned)
+    return e.value.status_code == 400
+
+
+def test_accepts_own_and_new():
+    check_building_elements([element(10, 100, None), element(None, None)], OWNED)
+    check_building_elements([element(None)], {})
+
+
+def test_rejects_foreign_element():
+    assert rejected([element(20)])
+    assert rejected([element(10)], {})  # create: no element may be referenced
+
+
+def test_rejects_foreign_material():
+    assert rejected([element(10, 200)])
+    assert rejected([element(None, 100)])  # new element cannot take an existing material

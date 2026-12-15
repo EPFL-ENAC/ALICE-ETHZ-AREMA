@@ -52,6 +52,7 @@ def test_building_update_ignores_workflow_fields():
     stored = Building(id=1, name="old", type="house", state="draft", created_by="contrib")
     service = BuildingService(FakeSession(stored))
     service._apply_building_elements = no_elements
+    service._owned_elements = no_elements
     payload = BuildingDraft(name="new", type="house", **WORKFLOW)
     entity = asyncio.run(service.update(1, payload, CONTRIBUTOR))
     assert entity.name == "new"
