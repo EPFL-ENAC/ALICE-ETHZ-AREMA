@@ -146,6 +146,7 @@ class BuildingMaterialService(EntityService):
 
     async def create(self, payload: BuildingMaterialDraft, user: User = None) -> BuildingMaterial:
         """Create a new building material"""
+        self.check_files(payload.files)
         entity = BuildingMaterial(**payload.model_dump(exclude=WORKFLOW_FIELDS))
         entity.created_at = datetime.now(UTC)
         entity.updated_at = datetime.now(UTC)
@@ -175,6 +176,7 @@ class BuildingMaterialService(EntityService):
 
     async def update(self, id: int, payload: BuildingMaterialDraft, user: User = None) -> BuildingMaterial:
         """Update a building material"""
+        self.check_files(payload.files, id)
         res = await self.session.exec(
             select(BuildingMaterial)
             .where(BuildingMaterial.id == id)

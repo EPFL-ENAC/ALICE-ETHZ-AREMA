@@ -227,6 +227,7 @@ class BuildingService(EntityService):
 
     async def create(self, payload: BuildingDraft, user: User = None) -> Building:
         """Create a new building"""
+        self.check_files(payload.files)
         entity = Building()
         for key, value in payload.model_dump(exclude=WORKFLOW_FIELDS).items():
             if key not in [
@@ -275,6 +276,7 @@ class BuildingService(EntityService):
 
     async def update(self, id: int, payload: BuildingDraft, user: User = None) -> Building:
         """Update a building"""
+        self.check_files(payload.files, id)
         res = await self.session.exec(
             select(Building)
             .where(Building.id == id)

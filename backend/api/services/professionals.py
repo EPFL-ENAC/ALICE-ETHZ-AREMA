@@ -186,6 +186,7 @@ class ProfessionalService(EntityService):
 
     async def create(self, payload: ProfessionalDraft, user: User = None) -> Professional:
         """Create a new professional"""
+        self.check_files(payload.files)
         entity = Professional(**payload.model_dump(exclude=WORKFLOW_FIELDS))
         entity.created_at = datetime.now(UTC)
         entity.updated_at = datetime.now(UTC)
@@ -222,6 +223,7 @@ class ProfessionalService(EntityService):
 
     async def update(self, id: int, payload: ProfessionalDraft, user: User = None) -> Professional:
         """Update a professional"""
+        self.check_files(payload.files, id)
         res = await self.session.exec(
             select(Professional)
             .where(Professional.id == id)
