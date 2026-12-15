@@ -340,7 +340,7 @@ const { markClean, confirmClose } = useDirtyGuard(() => [
 ]);
 
 const isDraft = computed(() => {
-  return selected.value.state === 'draft';
+  return !selected.value.state || selected.value.state === 'draft';
 });
 
 const isValid = computed(() => {
