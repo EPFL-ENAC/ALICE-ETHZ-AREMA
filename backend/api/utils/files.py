@@ -1,3 +1,4 @@
+import os
 import urllib.parse
 from logging import debug
 
@@ -11,6 +12,29 @@ from api.services.s3 import s3_client
 DEFAULT_MAX_FILE_SIZE = 200 * 1024 * 1024
 
 file_checker = FileChecker(max_size=DEFAULT_MAX_FILE_SIZE)
+
+# uploadable files (same list as the admin file input), with the type they are stored and served as
+FILE_TYPES = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".svg": "image/svg+xml",
+    ".pdf": "application/pdf",
+    ".mp4": "video/mp4",
+    ".txt": "text/plain",
+    ".doc": "application/msword",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xls": "application/vnd.ms-excel",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+# types a browser may display; the others are served as attachments
+INLINE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/svg+xml", "application/pdf", "video/mp4", "text/plain"}
+
+
+def file_type(name: str | None) -> str | None:
+    """The type of an uploadable file from its extension, None if it is not uploadable"""
+    return FILE_TYPES.get(os.path.splitext(name or "")[1].lower())
 
 
 def parse_file_path(file_path: str) -> tuple[str, int | None]:
