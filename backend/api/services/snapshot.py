@@ -7,6 +7,7 @@ import shutil
 from api.services.s3 import s3_client
 from api.services.search import SearchService
 from api.services.taxonomy import TAXONOMY_NAMES, TaxonomyService
+from api.utils.files import is_plain_file_name
 
 
 class SnapshotService:
@@ -78,7 +79,11 @@ class SnapshotService:
                                 for i, file in enumerate(value):
                                     if isinstance(file, dict) and "ref" in file:
                                         file_ref = file["ref"]
-                                        filename = file_ref.get("name", "")
+                                        # name comes from user input: never write outside the files folder
+                                        filename = os.path.basename(file_ref.get("name") or "")
+                                        if not is_plain_file_name(filename):
+                                            logging.warning(f"Skipping file with invalid name: {file_ref}")
+                                            continue
                                         local_file_path = f"{local_files_folder}/{filename}"
                                         await self._download_file(file_ref.get("path", ""), local_file_path)
                                         value[i] = {"file": filename}

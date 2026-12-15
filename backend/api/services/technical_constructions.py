@@ -23,7 +23,7 @@ from api.models.query import (
     TechnicalConstructionDraft,
     TechnicalConstructionResult,
 )
-from api.services.entity import EntityService
+from api.services.entity import WORKFLOW_FIELDS, EntityService
 from api.services.s3 import s3_client
 from api.services.search import EntityIndexer
 from api.utils.files import moveTempFile
@@ -157,7 +157,8 @@ class TechnicalConstructionService(EntityService):
 
     async def create(self, payload: TechnicalConstructionDraft, user: User = None) -> TechnicalConstruction:
         """Create a new technical construction"""
-        entity = TechnicalConstruction(**payload.model_dump())
+        self.check_files(payload.files)
+        entity = TechnicalConstruction(**payload.model_dump(exclude=WORKFLOW_FIELDS))
         entity.created_at = datetime.now(UTC)
         entity.updated_at = datetime.now(UTC)
         if user:
@@ -184,13 +185,9 @@ class TechnicalConstructionService(EntityService):
             await self.session.commit()
         return entity
 
-    def can_edit(self, entity: TechnicalConstruction, user: User) -> bool:
-        if entity.authors and f"user:{user.id}" in entity.authors:
-            return True
-        return super().can_edit(entity, user)
-
     async def update(self, id: int, payload: TechnicalConstructionDraft, user: User = None) -> TechnicalConstruction:
         """Update a technical construction"""
+        self.check_files(payload.files, id)
         res = await self.session.exec(
             select(TechnicalConstruction)
             .where(TechnicalConstruction.id == id)
@@ -202,7 +199,7 @@ class TechnicalConstructionService(EntityService):
         # check edit permission
         if not self.can_edit(entity, user):
             raise HTTPException(status_code=403, detail="Not enough permissions")
-        for key, value in payload.model_dump().items():
+        for key, value in payload.model_dump(exclude=WORKFLOW_FIELDS).items():
             debug(key, value)
             if key not in [
                 "id",

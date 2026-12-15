@@ -4,6 +4,7 @@ import '@maplibre/maplibre-gl-geocoder/dist/maplibre-gl-geocoder.css';
 import 'maplibre-gl/dist/maplibre-gl.css';
 // import { geocoderApi } from '@/utils/geocoder';
 import { style } from '@/utils/maps';
+import { escapeHtml } from '@/utils/strings';
 import * as MapboxDrawGeodesic from 'mapbox-gl-draw-geodesic';
 // import MaplibreGeocoder from '@maplibre/maplibre-gl-geocoder';
 import type { Units } from '@turf/turf';
@@ -47,6 +48,9 @@ const containerId = 'map-view-' + Math.random().toString(36).slice(2);
 // track which were the layers and éarlers added, to be able to remove them
 const layerIds: string[] = [];
 const markers: Marker[] = [];
+
+// feature properties are user-entered: escape before injecting into popup HTML
+const esc = (value?: string | number | null) => escapeHtml(String(value ?? ''));
 
 onMounted(() => {
   map.value = markRaw(
@@ -137,9 +141,9 @@ function displayCircle(feature: Feature<Polygon>) {
       closeButton: false,
       offset: 25,
     }).setHTML(`
-      <div class="text-h6">${feature.properties.name}</div>
-      <p>${feature.properties.description}</p>
-      <p><b>${t('address')}</b>: ${feature.properties.address}</p>
+      <div class="text-h6">${esc(feature.properties.name)}</div>
+      <p>${esc(feature.properties.description)}</p>
+      <p><b>${t('address')}</b>: ${esc(feature.properties.address)}</p>
       <p><b>${t('radius')}</b>: ${radius}km</p>`);
     markers.push(
       new Marker({ color: '#FF0000' }).setLngLat(center).setPopup(popup).addTo(map.value),
@@ -182,9 +186,9 @@ function displayPoint(feature: Feature<Point>) {
       closeButton: false,
       offset: 25,
     }).setHTML(`
-      <div class="text-h6">${feature.properties.name}</div>
-      <p>${feature.properties.description}</p>
-      <p><b>${t('address')}</b>: ${feature.properties.address}</p>`);
+      <div class="text-h6">${esc(feature.properties.name)}</div>
+      <p>${esc(feature.properties.description)}</p>
+      <p><b>${t('address')}</b>: ${esc(feature.properties.address)}</p>`);
     // Ensure center is a tuple of two numbers
     if (Array.isArray(center) && center.length === 2) {
       markers.push(

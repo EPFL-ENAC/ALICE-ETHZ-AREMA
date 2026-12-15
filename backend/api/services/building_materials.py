@@ -25,7 +25,7 @@ from api.models.query import (
     GroupByCount,
     GroupByResult,
 )
-from api.services.entity import EntityService
+from api.services.entity import WORKFLOW_FIELDS, EntityService
 from api.services.s3 import s3_client
 from api.services.search import EntityIndexer
 from api.utils.files import moveTempFile
@@ -146,7 +146,8 @@ class BuildingMaterialService(EntityService):
 
     async def create(self, payload: BuildingMaterialDraft, user: User = None) -> BuildingMaterial:
         """Create a new building material"""
-        entity = BuildingMaterial(**payload.model_dump())
+        self.check_files(payload.files)
+        entity = BuildingMaterial(**payload.model_dump(exclude=WORKFLOW_FIELDS))
         entity.created_at = datetime.now(UTC)
         entity.updated_at = datetime.now(UTC)
         if user:
@@ -173,13 +174,9 @@ class BuildingMaterialService(EntityService):
             await self.session.commit()
         return entity
 
-    def can_edit(self, entity: BuildingMaterial, user: User) -> bool:
-        if entity.authors and f"user:{user.id}" in entity.authors:
-            return True
-        return super().can_edit(entity, user)
-
     async def update(self, id: int, payload: BuildingMaterialDraft, user: User = None) -> BuildingMaterial:
         """Update a building material"""
+        self.check_files(payload.files, id)
         res = await self.session.exec(
             select(BuildingMaterial)
             .where(BuildingMaterial.id == id)
@@ -191,7 +188,7 @@ class BuildingMaterialService(EntityService):
         # check edit permission
         if not self.can_edit(entity, user):
             raise HTTPException(status_code=403, detail="Not enough permissions")
-        for key, value in payload.model_dump().items():
+        for key, value in payload.model_dump(exclude=WORKFLOW_FIELDS).items():
             debug(f"{key}: {value}")
             if key not in [
                 "id",

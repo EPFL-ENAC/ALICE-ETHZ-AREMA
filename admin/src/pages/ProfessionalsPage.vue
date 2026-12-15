@@ -100,7 +100,15 @@
         </template>
         <template v-slot:body-cell-web="props">
           <q-td :props="props">
-            <a :href="props.value" target="_blank" class="epfl">{{ props.value }}</a>
+            <a
+              v-if="isWebUrl(props.value)"
+              :href="props.value"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="epfl"
+              >{{ props.value }}</a
+            >
+            <span v-else>{{ props.value }}</span>
           </q-td>
         </template>
         <template v-slot:body-cell-address="props">
@@ -378,6 +386,11 @@ const features = computed(() => {
     } as Feature<Polygon>;
   });
 });
+
+// web is user-entered: only link http(s) URLs, never javascript:/data:
+function isWebUrl(value?: string | null) {
+  return /^https?:\/\//i.test(value ?? '');
+}
 
 function asPoint(professional: Professional) {
   return [professional.long, professional.lat];
