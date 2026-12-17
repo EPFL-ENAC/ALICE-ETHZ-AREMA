@@ -87,6 +87,15 @@ const relationSummariesPerEntityType = computed(() => {
   gap: 1rem;
 }
 
+/* the page background is not printed, so white cards would not stand out */
+@media print {
+  .cards > .q-card {
+    background-color: #eeeeee;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
+
 /* Mobile responsive */
 @media (max-width: 768px) {
   .content {

@@ -8,7 +8,7 @@
         <div class="nav">
           <router-link
             to="/search"
-            class="text-primary text-caption q-pa-xs"
+            class="text-primary text-caption q-pa-xs print-hide"
             style="border: solid 1px"
           >
             <q-icon name="arrow_back" /> {{ t('search') }}
