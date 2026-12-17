@@ -58,6 +58,7 @@ export default {
   gross_internal_area: 'Building area: {area} m²',
   high: 'High',
   home: 'Home',
+  axonometry_3d_hint: 'Building elements in 3D: drag to rotate, scroll to zoom, right-drag to pan',
   hygrothermal: 'Hygrothermal',
   imprint: 'Imprint',
   library: 'Library',

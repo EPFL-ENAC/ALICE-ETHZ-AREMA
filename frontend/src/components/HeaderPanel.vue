@@ -1,5 +1,5 @@
 <template>
-  <q-header elevated class="bg-black">
+  <q-header elevated class="bg-black header-panel">
     <q-toolbar>
       <img
         :src="
@@ -20,6 +20,7 @@
         flat
         round
         icon="menu"
+        class="print-hide"
         :size="home ? `${homeStore.toolbarRatio * 18}px` : '18px'"
         @click="onToggleDrawer"
       />
@@ -60,3 +61,18 @@ function toHome() {
   void router.push('/');
 }
 </script>
+
+<style scoped>
+@media print {
+  /* a fixed header is repeated on every printed page */
+  .header-panel {
+    position: absolute;
+    /* keep the black background, the logo is white */
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .header-panel :deep(.q-layout__shadow) {
+    display: none;
+  }
+}
+</style>

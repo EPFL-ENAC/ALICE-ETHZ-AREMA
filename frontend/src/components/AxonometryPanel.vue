@@ -1,10 +1,11 @@
 <template>
   <div>
     <div v-if="hasBuildingElements" class="text-center">
+      <Axonometry3D class="print-hide" :colors="beColors" @hover="onBeHover" />
+      <!-- the 3D view cannot be printed, so the 2D drawing is printed instead -->
       <Axonometry
+        class="screen-hide"
         style="max-height: 800px"
-        @mouseover="onSvgClick"
-        @click="onSvgClick"
         :style="{
           '--stroke-be1': beColors['be1']?.stroke,
           '--fill-be1': beColors['be1']?.fill,
@@ -164,6 +165,9 @@ import type { BuildingElement, Document } from '@/models';
 import Axonometry from '@/assets/axonometry.svg';
 import { toLocalizedNumber } from '@/utils/number';
 
+// loaded on demand, so three.js stays out of the main bundle
+const Axonometry3D = defineAsyncComponent(() => import('@/components/Axonometry3D.vue'));
+
 const { t } = useI18n();
 const taxonomies = useTaxonomyStore();
 
@@ -217,9 +221,8 @@ const beColors = computed(() => {
   return colors;
 });
 
-const hasBuildingElements = computed(
-  () => props.building.building_elements && props.building.building_elements.length > 0,
-);
+// elements without a type, or with one the drawing has no shape for, would leave it all grey
+const hasBuildingElements = computed(() => beTypes.value.length > 0);
 const buildingElements = computed<BuildingElement[]>(() => {
   return props.building.building_elements?.map((be) => be) || [];
 });
@@ -254,27 +257,20 @@ function getRelationDocumentTagTypeNames(entity_type: string, id: number | strin
   return doc.tags?.filter((tag) => tag.startsWith(parent)).map((tag) => getNodeName(tag));
 }
 
-function onSvgClick(evt: MouseEvent) {
-  const target = evt.target as Element | null;
-  const be = target?.closest?.('[class*="-be"]') as Element | null;
-  if (!be) {
-    showMenu.value = false;
-    return;
-  }
-  const beClass = Array.from(be.classList).find((c) => /be\d+$/.test(c));
-  if (beClass) {
-    const beId = beClass.replace('stroke-', '').replace('fill-', '').replace('el-', '');
-    if (beTypes.value.includes(beId)) {
-      // change to hover stroke and fill colors in beColors logic
-      if (beTypeHovered.value !== beId) {
-        beTypeHovered.value = beId; // only allow hovering one element at a time for now
-      }
-    }
-  }
+function onBeHover(beId: string) {
+  // change to hover stroke and fill colors in beColors logic
+  // only allow hovering one element at a time for now
+  if (beTypes.value.includes(beId)) beTypeHovered.value = beId;
 }
 </script>
 
 <style scoped>
+@media screen {
+  .screen-hide {
+    display: none;
+  }
+}
+
 :deep(.el-be1) {
   cursor: var(--cursor-be1);
 }

@@ -352,7 +352,8 @@ const isValid = computed(() => {
     selected.value.files !== undefined &&
     selected.value.files.length >= 1 &&
     selected.value.authors !== undefined &&
-    selected.value.authors.length >= 1
+    selected.value.authors.length >= 1 &&
+    buildingElements.value.every((be) => be.type)
   );
 });
 

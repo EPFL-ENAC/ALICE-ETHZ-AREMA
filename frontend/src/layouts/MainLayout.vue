@@ -15,7 +15,7 @@
       <nav-drawer />
     </q-drawer>
 
-    <div class="bg-black text-white">
+    <div class="bg-black text-white print-hide">
       <div class="row items-center justify-center">
         <router-link to="/about" class="text-white q-pa-md">{{ t('about') }}</router-link>
         <router-link to="/imprint" class="text-white q-pa-md">{{ t('imprint') }}</router-link>
