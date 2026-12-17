@@ -1,27 +1,11 @@
 <template>
   <div>
     <div v-if="hasBuildingElements" class="text-center">
-      <div class="q-mb-sm print-hide">
-        <q-btn-toggle
-          v-model="view"
-          dense
-          no-caps
-          unelevated
-          toggle-color="primary"
-          :options="[
-            { label: t('axonometry_2d'), value: '2d' },
-            { label: t('axonometry_3d'), value: '3d' },
-          ]"
-          @click.stop
-        />
-      </div>
-      <Axonometry3D v-if="view === '3d'" class="print-hide" :colors="beColors" @hover="onBeHover" />
-      <!-- kept mounted with the 3D view, hidden on screen only, so that it is the one printed -->
+      <Axonometry3D class="print-hide" :colors="beColors" @hover="onBeHover" />
+      <!-- the 3D view cannot be printed, so the 2D drawing is printed instead -->
       <Axonometry
-        :class="{ 'screen-hide': view === '3d' }"
+        class="screen-hide"
         style="max-height: 800px"
-        @mouseover="onSvgClick"
-        @click="onSvgClick"
         :style="{
           '--stroke-be1': beColors['be1']?.stroke,
           '--fill-be1': beColors['be1']?.fill,
@@ -181,7 +165,7 @@ import type { BuildingElement, Document } from '@/models';
 import Axonometry from '@/assets/axonometry.svg';
 import { toLocalizedNumber } from '@/utils/number';
 
-// loaded on demand, so three.js stays out of the bundle until the 3D view is opened
+// loaded on demand, so three.js stays out of the main bundle
 const Axonometry3D = defineAsyncComponent(() => import('@/components/Axonometry3D.vue'));
 
 const { t } = useI18n();
@@ -202,7 +186,6 @@ const HOVER_COLOR_STROKE = 'orange'; // '#bf7437';
 const HOVER_COLOR_FILL = '#e5c7af';
 
 const beTypeHovered = ref<string>('');
-const view = ref<'2d' | '3d'>('2d');
 const showMenu = ref(false);
 
 const beTypes = computed(() => {
@@ -272,19 +255,6 @@ function getRelationDocumentTagTypeNames(entity_type: string, id: number | strin
   if (!doc) return [];
   const parent = taxonomies.toUrn(entity_type, 'type');
   return doc.tags?.filter((tag) => tag.startsWith(parent)).map((tag) => getNodeName(tag));
-}
-
-function onSvgClick(evt: MouseEvent) {
-  const target = evt.target as Element | null;
-  const be = target?.closest?.('[class*="-be"]') as Element | null;
-  if (!be) {
-    showMenu.value = false;
-    return;
-  }
-  const beClass = Array.from(be.classList).find((c) => /be\d+$/.test(c));
-  if (beClass) {
-    onBeHover(beClass.replace('stroke-', '').replace('fill-', '').replace('el-', ''));
-  }
 }
 
 function onBeHover(beId: string) {
