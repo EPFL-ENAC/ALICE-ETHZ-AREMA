@@ -1,125 +1,154 @@
-"""Build src/assets/axonometry.glb, an exploded 3D look-alike of src/assets/axonometry.svg.
+"""Build src/assets/axonometry.glb, the exploded 3D model of the axonometry, from its source drawing.
 
-The SVG is a flat isometric drawing, so the 3D shapes are modelled by hand: each building
-element (be1..be22, the classes used in the SVG) gets an enclosing box fitted to its 2D
-bounding box in the drawing, which a simple shape (slab, gable roof, stairs...) fills.
-Dimensions are guesses: it is a schematic, not building data.
+Page 1 of EPFL_AREMA_WEB_AXO_DEF.ai has one layer per building element (BE 1 .. BE 22), drawn
+in a true isometric projection where every face is a filled polygon. An isometric drawing gives
+the dimensions of a part exactly, but its position only up to a shift along the view axis
+(1, 1, 1): each part gets one placement rule (in the footprint, on the floor, ridge centred...).
 
-Usage: python3 scripts/axonometry_gltf.py   (numpy only; run from frontend/)
+Usage, from frontend/ (needs numpy and the qpdf command):
+  python3 scripts/axonometry_gltf.py [../data/work/EPFL_AREMA_WEB_AXO_DEF.ai]
 """
 
 import json
 import math
+import re
 import struct
+import subprocess
+import sys
 
 import numpy as np
 
-# Bounding boxes [xmin, ymin, xmax, ymax] of each be class in the SVG user units,
-# from `inkscape src/assets/axonometry.svg --query-all`.
-BBOX = {
-    'be1': [385, 1468, 855, 1827],  # foundation
-    'be2': [385, 1204, 855, 1494],  # ground slab
-    'be3': [875, 744, 1077, 1078],  # back wall, insulation (black)
-    'be4': [875, 1299, 1080, 1544],  # basement wall
-    'be5': [17, 1389, 238, 1572],  # balcony railing
-    'be6': [457, 927, 590, 1154],  # interior panel (black)
-    'be7': [345, 166, 877, 502],  # roof structure (rafters, purlins)
-    'be8': [385, 368, 855, 658],  # ceiling slab (black)
-    'be9': [792, 954, 824, 1208],  # post
-    'be10': [525, 1170, 669, 1350],  # stairs
-    'be11': [347, 0, 873, 333],  # roof covering
-    'be12': [953, 708, 1141, 1034],  # back wall, horizontal boarding
-    'be13': [108, 1122, 421, 1459],  # front wall with windows
-    'be14': [938, 1263, 1142, 1508],  # basement wall
-    'be15': [1016, 672, 1204, 998],  # back wall, vertical cladding
-    'be16': [0, 997, 299, 1220],  # awning
-    'be17': [797, 795, 990, 1123],  # back wall, structure (white)
-    'be18': [603, 977, 701, 1197],  # interior door frame
-    'be19': [559, 806, 767, 1126],  # interior portal frame
-    'be20': [385, 512, 855, 793],  # ceiling lining
-    'be21': [385, 1090, 855, 1368],  # floor finish
-    'be22': [444, 1112, 542, 1225],  # boiler and heat exchanger
-}
-DARK = {'be1', 'be2', 'be3', 'be4', 'be6', 'be8', 'be14'}  # drawn black in the SVG
-
-# Isometric projection of world point (a, b, z) in metres; a runs down-right on screen,
-# b down-left, z up. X0 is the screen x of the footprint's back corner (a = b = 0).
-X0 = 572.0
-S = 36.3  # svg units per metre
-C, H = S * math.cos(math.pi / 6), S * 0.5
+S = 243.59 / 9  # drawing points per metre: the footprint is 6 m x 9 m
+X0, Y0 = 619.821, 1279.677  # page point (y down) of the foundation's back bottom corner
+C30 = math.cos(math.pi / 6)
+# Colour of each element's faces as drawn, by the axis of their normal (z, b, a, other):
+# f the fill colour (#f0f0f0 by default), s the stroke colour (#cdcdcd), w white.
+ROLES = {'be1': 'fff', 'be2': 'fss', 'be3': 'sfs', 'be4': 'sfs', 'be5': 'www', 'be6': 'www', 'be7': 'wwww',
+         'be8': 'fss', 'be9': 'www', 'be10': 'wsw', 'be11': 'wssw', 'be12': 'sws', 'be13': 'www', 'be14': 'sfs',
+         'be15': 'sws', 'be16': 'ssss', 'be17': 'sws', 'be18': 'www', 'be19': 'ssw', 'be20': 'wss', 'be21': 'wss',
+         'be22': 'ssss'}
+DASH = 6.927 / S, 2.969 / S  # the dashed lines' pattern, in metres
 
 
-def fit(bbox, y0, **fixed):
-    """Solve the box (a0, b0, z0, da, db, dz) whose projection has this bbox, two values fixed."""
-    names = ['a0', 'b0', 'z0', 'da', 'db', 'dz']
-    #       a0  b0  z0  da  db  dz      projected extreme
-    rows = [[C, -C, 0, 0, -C, 0],  # x min: corner (a0, b0+db)
-            [C, -C, 0, C, 0, 0],  # x max: corner (a0+da, b0)
-            [H, H, -S, 0, 0, -S],  # y min: top of corner (a0, b0)
-            [H, H, -S, H, H, 0]]  # y max: bottom of corner (a0+da, b0+db)
-    rhs = np.array([bbox[0] - X0, bbox[2] - X0, bbox[1] - y0, bbox[3] - y0], float)
-    m = np.array(rows, float)
-    free = [i for i, n in enumerate(names) if n not in fixed]
-    for i, n in enumerate(names):
-        if n in fixed:
-            rhs -= m[:, i] * fixed[n]
-    sol = np.linalg.solve(m[:, free], rhs)
-    out = dict(fixed)
-    out.update({names[i]: float(v) for i, v in zip(free, sol)})
-    return out
+def read_faces(path):
+    """{'be1': [face, ...], 'lines': [segment, ...]}: arrays of (u, q, r) = (a - b, b - z, a - z) in metres.
+
+    World axes: a runs down-right on the page, b down-left, z up. Only filled one-piece paths are
+    faces; the strokes are outlined into ring-shaped paths, which are skipped. The segments are the
+    dashed lines' pieces.
+    """
+    pdf = subprocess.run(['qpdf', '--qdf', '--object-streams=disable', path, '-'],
+                         capture_output=True, check=True).stdout.decode('latin1')
+    page1 = pdf[:pdf.index('%% Page 2')]
+    ocg = {m[1]: m[2] for m in re.finditer(r'\n(\d+) 0 obj\n<<\n  /Intent \d+ 0 R\n  /Name \(([^)]*)\)', pdf)}
+    layer_of = {mc: ocg[obj] for mc, obj in re.findall(r'/(MC\d+) (\d+) 0 R', page1) if obj in ocg}
+    i = pdf.index('stream\n', pdf.index('%% Contents for page 1')) + 7
+    ops = re.findall(r'/\S+|[^\s/]+', pdf[i:pdf.index('endstream', i)])
+
+    faces, args, stack, layer, path = {}, [], [], None, []
+    ctm = (1, 0, 0, 1, 0, 0)
+    for op in ops:
+        try:
+            args.append(float(op))
+            continue
+        except ValueError:
+            if op.startswith('/'):
+                args.append(op)
+                continue
+        if op == 'BDC' and args[-2] == '/OC':
+            layer = layer_of[args[-1][1:]]
+        elif op == 'EMC':
+            layer = None
+        elif op == 'q':
+            stack.append(ctm)
+        elif op == 'Q':
+            ctm = stack.pop()
+        elif op == 'cm':
+            a, b, c, d, e, f = args[-6:]
+            A, B, C, D, E, F = ctm
+            ctm = (a * A + b * C, a * B + b * D, c * A + d * C, c * B + d * D, e * A + f * C + E, e * B + f * D + F)
+        elif op in ('m', 'l', 'c', 'v', 'y', 're'):
+            if op == 're':
+                x, y, w, h = args[-4:]
+                pts = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+            else:
+                pts = [args[-2:]]
+            if op in ('m', 're'):
+                path.append([])
+            path[-1] += [(ctm[0] * x + ctm[2] * y + ctm[4], 1600 - (ctm[1] * x + ctm[3] * y + ctm[5]))
+                         for x, y in pts]
+        elif op in ('f', 'f*', 'S', 's', 'B', 'B*', 'b', 'b*', 'n'):
+            if op in ('f', 'f*') and layer and layer.startswith('BE') and len(path) == 1 and len(path[0]) > 2:
+                faces.setdefault('be' + layer[3:], []).append(to_uqr(path[0]))
+            elif op == 'S' and layer == 'LIGNES':
+                faces.setdefault('lines', []).append(to_uqr(path[0]))
+            path = []
+        args = []
+    return faces
 
 
-# Screen y of the origin, so that the foundation's bottom sits at z = 0.
-b1 = fit(BBOX['be1'], 0, a0=0, b0=0)
-Y0 = -b1['z0'] * S
+def to_uqr(points):
+    xy = (np.array(points) - (X0, Y0)) / S
+    u = xy[:, 0] / C30
+    return np.stack([u, xy[:, 1] - u / 2, xy[:, 1] + u / 2], 1)
 
 
-def box(name, **fixed):
-    return fit(BBOX[name], Y0, **fixed)
+def lift(p, a=None, b=None, z=None):
+    """3D point of a drawn point (u, q, r), given one of its coordinates."""
+    u, q, r = p
+    if a is not None:
+        return np.array([a, a - u, a - r])
+    if b is not None:
+        return np.array([u + b, b, b - q])
+    return np.array([r + z, q + z, z])
 
 
-FLOOR = box('be21', a0=0, b0=0)
-FLOOR_Z = FLOOR['z0'] + FLOOR['dz']
-BOX = {
-    'be1': box('be1', a0=0, b0=0),
-    'be2': box('be2', a0=0, b0=0),
-    'be21': FLOOR,
-    'be20': box('be20', a0=0, b0=0),
-    'be8': box('be8', a0=0, b0=0),
-    'be7': box('be7', a0=-0.4, b0=-0.4),
-    'be11': box('be11', a0=-0.4, b0=-0.4),
-    # back wall layers, pulled out along -b
-    'be17': box('be17', a0=0, db=0.25),
-    'be3': box('be3', a0=0, db=0.2),
-    'be12': box('be12', a0=0, db=0.05),
-    'be15': box('be15', a0=0, db=0.05),
-    'be4': box('be4', a0=0, db=0.4),
-    'be14': box('be14', a0=0.8, db=0.4),
-    # front side, pulled out along +b
-    'be13': box('be13', a0=0, db=0.3),
-    'be16': box('be16', a0=0, db=1.2),
-    'be5': box('be5', a0=1.0, db=1.0),
-    # interior, standing on the floor
-    'be6': box('be6', z0=FLOOR_Z, da=0.15),
-    'be9': box('be9', z0=FLOOR_Z, da=0.25),
-    'be10': box('be10', z0=FLOOR_Z, da=1.0),
-    'be18': box('be18', z0=FLOOR_Z, db=0.25),
-    'be19': box('be19', z0=FLOOR_Z, db=0.3),
-    'be22': box('be22', z0=FLOOR_Z, db=0.6),
-}
-# A gable's highest screen point is its ridge at mid a, not the box corner at a0: the box
-# fit misses H * da / 2 of height, i.e. da / 4 in metres.
-for name in ('be7', 'be11'):
-    BOX[name]['dz'] += BOX[name]['da'] / 4
+def box(pts, **fixed):
+    """The axis-aligned box (a0, b0, z0, da, db, dz) drawn by these points, given a0, b0 or z0.
+
+    A box's outline is a hexagon: its extents along u, q and r give da + db, db + dz and da + dz.
+    """
+    pts = np.concatenate(pts) if isinstance(pts, list) else pts
+    (u0, q0, r0), (u1, q1, r1) = pts.min(0), pts.max(0)
+    ru, rq, rr = u1 - u0, q1 - q0, r1 - r0
+    da, db, dz = (ru + rr - rq) / 2, (ru + rq - rr) / 2, (rq + rr - ru) / 2
+    # the box's extreme corners: u0 = a0 - b0 - db, q0 = b0 - z0 - dz, r0 = a0 - z0 - dz
+    if 'a0' in fixed:
+        a0 = fixed['a0']
+        b0, z0 = a0 - db - u0, a0 - dz - r0
+    elif 'b0' in fixed:
+        b0 = fixed['b0']
+        a0 = u0 + b0 + db
+        z0 = a0 - dz - r0
+    else:
+        z0 = fixed['z0']
+        a0 = r0 + z0 + dz
+        b0 = a0 - db - u0
+    return {'a0': a0, 'b0': b0, 'z0': z0, 'da': da, 'db': db, 'dz': dz}
 
 
-# --- shapes are lists of solids; a solid is a list of convex polygons of (a, b, z) points ---
+# --- solids: a solid is a list of convex polygons of (a, b, z) points; a shape is a list of solids ---
+
+
+class Solid(list):
+    role = None  # its faces' colour (see ROLES), when not given by their normals
+
+
+def paint(solids, role):
+    for solid in solids:
+        solid.role = role
+    return solids
 
 
 def hexa(p):
     """Solid from 8 corners: bottom 4 then top 4, in the same order."""
     q = [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
-    return [[[p[i] for i in f] for f in q]]
+    return [Solid([[tuple(p[i]) for i in f] for f in q])]
+
+
+def prism(quad, v):
+    """Quadrilateral swept along vector v."""
+    return hexa(list(quad) + [np.add(p, v) for p in quad])
 
 
 def cuboid(a0, b0, z0, da, db, dz):
@@ -128,115 +157,240 @@ def cuboid(a0, b0, z0, da, db, dz):
                  (a0, b0, z1), (a1, b0, z1), (a1, b1, z1), (a0, b1, z1)])
 
 
-def cyl(ca, cb, r, z0, dz, n=16):
+def cyl(ca, cb, r, z0, dz, n=24):
     ring = [(ca + r * math.cos(2 * math.pi * i / n), cb + r * math.sin(2 * math.pi * i / n))
             for i in range(n)]
     sides = [[(*ring[i], z0), (*ring[(i + 1) % n], z0), (*ring[(i + 1) % n], z0 + dz),
               (*ring[i], z0 + dz)] for i in range(n)]
-    return [sides + [[(*p, z0) for p in ring], [(*p, z0 + dz) for p in ring]]]
+    return [Solid(sides + [[(*p, z0) for p in ring], [(*p, z0 + dz) for p in ring]])]
 
 
-def pitched(a0, a1, b0, db, z_lo, z_hi, t):
-    """Slab of thickness t sloping from a0 (height z_lo) to a1 (height z_hi), along b."""
-    b1 = b0 + db
-    return hexa([(a0, b0, z_lo - t), (a1, b0, z_hi - t), (a1, b1, z_hi - t), (a0, b1, z_lo - t),
-                 (a0, b0, z_lo), (a1, b0, z_hi), (a1, b1, z_hi), (a0, b1, z_lo)])
-
-
-def gable(k, t, ridge_drop=0.0):
-    """Two roof planes, ridge along b at mid a."""
-    am, top = k['a0'] + k['da'] / 2, k['z0'] + k['dz'] - ridge_drop
-    eave = k['z0'] + t
-    return (pitched(k['a0'], am, k['b0'], k['db'], eave, top, t)
-            + pitched(k['a0'] + k['da'], am, k['b0'], k['db'], eave, top, t))
-
-
-def frame(k, post, along='a'):
-    """Portal frame: two posts and a lintel, spanning a (or b)."""
+def frame(k, bar, closed=False):
+    """Door (or, closed, window) frame spanning a."""
     a0, b0, z0, da, db, dz = (k[n] for n in ('a0', 'b0', 'z0', 'da', 'db', 'dz'))
-    if along == 'a':
-        return (cuboid(a0, b0, z0, post, db, dz) + cuboid(a0 + da - post, b0, z0, post, db, dz)
-                + cuboid(a0, b0, z0 + dz - post, da, db, post))
-    return (cuboid(a0, b0, z0, da, post, dz) + cuboid(a0, b0 + db - post, z0, da, post, dz)
-            + cuboid(a0, b0, z0 + dz - post, da, db, post))
+    out = (cuboid(a0, b0, z0, bar, db, dz) + cuboid(a0 + da - bar, b0, z0, bar, db, dz)
+           + cuboid(a0 + bar, b0, z0 + dz - bar, da - 2 * bar, db, bar))
+    return out + cuboid(a0 + bar, b0, z0, da - 2 * bar, db, bar) if closed else out
 
 
-def shapes(name, k):
+def wall(k, openings):
+    """Wall spanning a, with openings (a_lo, a_hi, z_lo, z_hi)."""
     a0, b0, z0, da, db, dz = (k[n] for n in ('a0', 'b0', 'z0', 'da', 'db', 'dz'))
-    if name == 'be11':
-        return gable(k, 0.25)
-    if name == 'be7':  # pairs of rafters along b, purlins along b at the eaves
-        out = []
-        n = 9
-        for i in range(n):
-            bi = b0 + 0.3 + i * (db - 0.75) / (n - 1)
-            out += gable(dict(k, b0=bi, db=0.15), 0.3, ridge_drop=0.4)
-        for side in (a0, a0 + da - 0.2):
-            out += cuboid(side, b0, z0, 0.2, db, 0.2)
-        return out
-    if name == 'be10':  # steps climbing towards -b
-        n, run = 12, db / 12
-        return sum((cuboid(a0, b0 + db - (i + 1) * run, z0, da, run, dz * (i + 1) / n)
-                    for i in range(n)), [])
-    if name == 'be5':  # rails and bars along a, returns along b
-        out = cuboid(a0, b0 + db - 0.05, z0 + dz - 0.06, da, 0.05, 0.06)
-        out += cuboid(a0, b0 + db - 0.05, z0, da, 0.05, 0.06)
-        for i in range(int(da / 0.12) + 1):
-            out += cuboid(a0 + i * (da - 0.03) / int(da / 0.12), b0 + db - 0.05, z0, 0.03, 0.03, dz)
-        for side in (a0, a0 + da - 0.05):
-            out += cuboid(side, b0, z0 + dz - 0.06, 0.05, db, 0.06)
-        return out
-    if name == 'be16':  # striped awning: slats sloping down towards +b
-        out = []
-        n = 18
-        for i in range(n):
-            ai = a0 + i * da / n
-            out += hexa([(ai, b0, z0 + dz - 0.05), (ai + da / n * 0.6, b0, z0 + dz - 0.05),
-                         (ai + da / n * 0.6, b0 + db, z0 + dz * 0.35 - 0.05),
-                         (ai, b0 + db, z0 + dz * 0.35 - 0.05),
-                         (ai, b0, z0 + dz), (ai + da / n * 0.6, b0, z0 + dz),
-                         (ai + da / n * 0.6, b0 + db, z0 + dz * 0.35), (ai, b0 + db, z0 + dz * 0.35)])
-        return out
-    if name == 'be13':  # wall with two window frames standing proud of it
-        out = cuboid(a0 + da * 0.35, b0, z0, da * 0.65, db * 0.5, dz)
-        for wa in (0.0, 0.17):
-            out += frame(dict(k, a0=a0 + da * wa, b0=b0 + db * 0.5, z0=z0 + dz * 0.15, da=da * 0.13,
-                              db=db * 0.5, dz=dz * 0.55), 0.12)
-        return out
-    if name in ('be18', 'be19'):
-        return frame(k, 0.25 if name == 'be19' else 0.15)
-    if name == 'be22':  # boiler and a small heat exchanger
-        r = min(da, db) * 0.3
-        return (cyl(a0 + da * 0.65, b0 + db * 0.35, r, z0, dz)
-                + cuboid(a0, b0 + db * 0.6, z0 + dz * 0.3, da * 0.3, db * 0.4, dz * 0.4))
-    if name in ('be4', 'be14'):  # stepped wall block
-        return cuboid(a0, b0, z0, da * 0.5, db, dz) + cuboid(a0 + da * 0.5, b0, z0, da * 0.5, db, dz * 0.7)
-    return cuboid(a0, b0, z0, da, db, dz)
+    out, a = [], a0
+    for lo, hi, zl, zh in sorted(openings):
+        out += cuboid(a, b0, z0, lo - a, db, dz) + cuboid(lo, b0, zh, hi - lo, db, z0 + dz - zh)
+        if zl > z0 + 1e-6:
+            out += cuboid(lo, b0, z0, hi - lo, db, zl - z0)
+        a = hi
+    return out + cuboid(a, b0, z0, a0 + da - a, db, dz)
+
+
+def opening(faces, b):
+    """(a_lo, a_hi, z_lo, z_hi) of an opening, from the faces drawn inside it, in a wall face at b."""
+    p = np.concatenate(faces)
+    edge = p[np.isclose(p[:, 0], p[:, 0].min(), atol=0.05)]  # the opening's left side, in the wall face
+    return p[:, 0].min() + b, p[:, 0].max() + b, b - edge[:, 1].max(), b - edge[:, 1].min()
+
+
+def edges(face):
+    return np.roll(face, -1, 0) - face
+
+
+def has(face, axis, eps=0.04):
+    """Whether the face has an edge along a or b: along a, q = b - z is constant; along b, r = a - z."""
+    d = edges(face)
+    return bool(np.any((abs(d[:, 1 if axis == 'a' else 2]) < eps) & (abs(d[:, 0]) > eps)))
+
+
+def gable_section(face, extrude, boards=1, ridge_a=3.0):
+    """Roof or rafter: its gable-end face (at constant b) swept along b in boards, the ridge at a = ridge_a."""
+    ridge = face[np.argsort(face[:, 1])[:2]]  # the two highest points: q = b - z is lowest
+    b = ridge_a - ridge[:, 0].mean()
+    quad, step = [lift(p, b=b) for p in face], np.array([0, extrude / boards, 0])
+    return sum((prism([p + i * step for p in quad], step) for i in range(boards)), []), b
+
+
+def build(F):
+    shapes = {}
+    for n in ('be1', 'be2', 'be21', 'be20', 'be8', 'be4', 'be14', 'be17', 'be3'):
+        shapes[n] = cuboid(**box(F[n], a0=0))  # on the footprint, from its back corner at a = 0
+    floor = box(F['be21'], a0=0)
+    floor_z = floor['z0'] + floor['dz']
+
+    # back wall claddings, on the footprint: horizontal lap boards, vertical boards
+    k = box(F['be12'], a0=0)
+    n = len(F['be12']) - 2  # the bevel strips between the boards, plus 1
+    h = k['dz'] / n
+    shapes['be12'] = []
+    for i in range(n):
+        lo, hi, a1, b1 = k['z0'] + i * h, k['z0'] + (i + 1) * h, k['a0'] + k['da'], k['b0'] + k['db']
+        shapes['be12'] += hexa([(k['a0'], k['b0'], lo), (a1, k['b0'], lo), (a1, b1, lo), (k['a0'], b1, lo),
+                                (k['a0'], k['b0'], hi), (a1, k['b0'], hi), (a1, k['b0'] + k['db'] / 3, hi),
+                                (k['a0'], k['b0'] + k['db'] / 3, hi)])
+    k = box(F['be15'], a0=0)
+    n = len(F['be15']) - 2  # the joints between the boards, plus 1
+    w, gap = k['da'] / n, 0.04
+    shapes['be15'] = sum((cuboid(k['a0'] + i * w + gap / 2, k['b0'], k['z0'], w - gap, k['db'], k['dz'])
+                          for i in range(n)), [])
+
+    # interior: standing on the floor. The wall with a door (be6) and the panel (be19) would leave the
+    # footprint there: they float, placed so that, as drawn, the wall is behind the door frame and the
+    # panel, and the panel behind the boiler.
+    shapes['be9'] = cuboid(**box(F['be9'], z0=floor_z))
+    k = box(F['be18'], z0=floor_z)
+    shapes['be18'] = frame(k, 0.6)
+    reveals = {'be18': [(k['a0'] + 0.6, k['a0'] + k['da'] - 0.6, k['b0'], k['b0'] + k['db'], k['z0'],
+                         k['z0'] + k['dz'] - 0.6)]}
+    shapes['be19'] = cuboid(**box(F['be19'], a0=-0.6))
+    k = box(F['be6'], a0=-1.5)
+    door = next(f for f in F['be6'] if len(f) == 8)  # the wall's face, around the door
+    inner = door[(door[:, 0] > door[:, 0].min() + 0.05) & (door[:, 0] < door[:, 0].max() - 0.05)]
+    b = k['b0'] + k['db']
+    door = (inner[:, 0].min() + b, inner[:, 0].max() + b, k['z0'], b - inner[:, 1].min())
+    shapes['be6'] = wall(k, [door])
+    reveals['be6'] = [(door[0], door[1], k['b0'], b, door[2], door[3])]
+    f = F['be10']  # steps: risers 0-9, sides 10-19, treads 20-29, all spanning the same a
+    a0 = box(f, z0=floor_z)['a0']
+    shapes['be10'] = sum((cuboid(**box([f[i], f[10 + i], f[20 + i]], a0=a0)) for i in range(10)), [])
+    f = F['be22']  # boiler (2), radiator (4-17, 19, 20), pipe (0, 1, 18)
+    p = f[2]
+    radius = (p[:, 0].max() - p[:, 0].min()) / (2 * math.sqrt(2))
+    height = p[:, 2].max() - p[:, 2].min() - 2 * radius
+    shapes['be22'] = paint(cyl(p[:, 2].min() + floor_z + height + radius, p[:, 1].min() + floor_z + height + radius,
+                         radius, floor_z, height), 'w')
+    k = box([f[i] for i in range(4, 21) if i != 18], z0=floor_z)
+    n = len(f[5:14]) + 1  # columns, between the 9 fins drawn
+    shapes['be22'] += sum((cuboid(k['a0'], k['b0'] + (i + 0.2) * k['db'] / n, k['z0'], k['da'], 0.6 * k['db'] / n,
+                                  k['dz']) for i in range(n)), [])
+    for i in (0, 1, 18):  # pipe from the radiator to the boiler, in the radiator's front plane
+        p = np.array([lift(q, a=k['a0'] + k['da']) for q in f[i]])
+        lo = p.min(0)
+        shapes['be22'] += cuboid(*lo, *np.maximum(p.max(0) - lo, 0.08))
+
+    # front, pulled out along +b: wall with two windows, their frames, railing and awning
+    f = F['be13']
+    k = box([f[0], f[1], f[15]], a0=0)
+    b = k['b0'] + k['db']
+    holes = [opening([f[2], f[3]], b), opening([f[4], f[5]], b)]
+    shapes['be13'] = wall(k, holes)
+    reveals['be13'] = [(lo, hi, k['b0'], b, zl, zh) for lo, hi, zl, zh in holes]
+    for idx, hole in zip(([6, 7, 8, 9, 10], [11, 12, 13, 14]), sorted(holes)):
+        k = box([f[i] for i in idx], a0=hole[0])
+        shapes['be13'] += frame(k, 0.5, closed=True)
+        reveals['be13'].append((k['a0'] + 0.5, k['a0'] + k['da'] - 0.5, k['b0'], k['b0'] + k['db'],
+                                k['z0'] + 0.5, k['z0'] + k['dz'] - 0.5))
+
+    k = box(F['be5'], a0=0)
+    a0, b0, z0, da, db, dz = (k[n] for n in ('a0', 'b0', 'z0', 'da', 'db', 'dz'))
+    t, b1 = 0.09, b0 + db - 0.09  # bar section, front rail
+    rails = []
+    for z in (z0, z0 + dz - t):
+        rails += cuboid(a0, b1, z, da, t, t) + cuboid(a0, b0, z, t, db, t) + cuboid(a0 + da - t, b0, z, t, db, t)
+    n = round(da / 0.282)
+    rails += sum((cuboid(a0 + i * (da - t) / n, b1, z0, t, t, dz) for i in range(n + 1)), [])
+    for a in (a0, a0 + da - t):
+        rails += sum((cuboid(a, b0 + i * (db - t) / 3, z0, t, t, dz) for i in range(3)), [])
+    shapes['be5'] = rails
+
+    f = F['be16']  # striped awning: plate (0), white stripes (4 points), valance scallops (6 points)
+    top, low = f[0][:2], f[0][2:]  # the plate's back (higher) and front edges, along a
+    b_top, b_low = 3 - top[:, 0].mean(), 3 - low[:, 0].mean()  # centred on a = 3
+    z_top, z_low = b_top - top[:, 1].mean(), b_low - low[:, 1].mean()
+    down = np.array([0, z_low - z_top, b_top - b_low])  # normal to the slope, downwards
+    down *= 0.05 / np.linalg.norm(down)
+    a0, a1 = top[:, 0].min() + b_top, top[:, 0].max() + b_top
+    n = 2 * len([g for g in f[1:] if len(g) == 4]) + 1
+    shapes['be16'] = []
+    for i in range(n):
+        lo, hi = a0 + i * (a1 - a0) / n, a0 + (i + 1) * (a1 - a0) / n
+        shapes['be16'] += paint(prism([(lo, b_low, z_low), (hi, b_low, z_low), (hi, b_top, z_top),
+                                       (lo, b_top, z_top)], down), 'sw'[i % 2])  # grey stripe first
+    for end in (g for g in f if len(g) == 6):
+        lo, hi = end[:, 0].min() + b_low, end[:, 0].max() + b_low
+        shapes['be16'] += cuboid(lo, b_low - 0.03, z_low - np.ptp(end[:, 1]), hi - lo, 0.03, np.ptp(end[:, 1]))
+
+    # roof and its structure, sections taken from their gable-end faces, the ridge centred over the house
+    f = F['be11']
+    length = max(np.ptp(g[:, 1]) for g in f if has(g, 'a') and has(g, 'b'))  # the ridge top: q = b - z
+    shapes['be11'] = []
+    for g in (g for g in f if has(g, 'a') and not has(g, 'b') and np.ptp(g[:, 0]) > 3):
+        ridge_u = g[np.argsort(g[:, 1])[:2], 0].mean()
+        boards = 53 if g[:, 0].max() > ridge_u + 1 else 28  # 52 board lines drawn on the slope down a, 27 up
+        shapes['be11'] += gable_section(g, -length, boards)[0]
+    f = F['be7']
+    sides = [g for g in f if has(g, 'a') and not has(g, 'b') and np.ptp(g[:, 0]) > 3]
+    width = min(abs(d[0]) for g in f if has(g, 'b') and not has(g, 'a') for d in edges(g)
+                if abs(d[2]) < 0.04 and abs(d[0]) > 0.04)  # a b-edge of a rafter's top
+    depth = max(abs(d[1]) for g in sides for d in edges(g) if abs(d[0]) < 0.04)  # a z-edge of a rafter's end
+    shapes['be7'], pts = [], []
+    for g in sides:
+        solid, b = gable_section(g, -width)
+        shapes['be7'] += solid
+        pts += [lift(p, b=b) for p in g]
+    pts = np.array(pts)
+    for g in (g for g in f if has(g, 'a') and has(g, 'b') and np.ptp(g[:, 1]) > 8):  # ridge beam, purlin tops
+        # the top's highest-r corner touches a rafter point with the same r = a - z
+        z = pts[np.argmin(abs(pts[:, 0] - pts[:, 2] - g[:, 2].max())), 2]
+        top = np.array([lift(p, z=z) for p in g])
+        (a0, b0, _), (a1, b1, _) = top.min(0), top.max(0)
+        shapes['be7'] += cuboid(a0, b0, z - depth, a1 - a0, b1 - b0, depth)
+
+    # dashed lines: up the footprint's corners, and along b at its front edge a = da
+    fp, lines, groups = box(F['be1'], a0=0), [], {}
+    for g in F['lines']:
+        vertical = abs(g[1, 0] - g[0, 0]) < 0.01  # u = a - b is constant
+        groups.setdefault((vertical, round(g[0, 0 if vertical else 2], 1)), []).append(g)
+    for (vertical, key), segments in groups.items():
+        g = np.concatenate(segments)
+        if vertical:  # at the corner (a, b) of the footprint with a - b = u
+            a = next(a for a in (0, fp['da']) for b in (0, fp['db']) if abs(a - b - key) < 0.1)
+            ends = [lift(p, a=a) for p in g[[g[:, 1].argmin(), g[:, 1].argmax()]]]
+        else:
+            ends = [lift(p, a=fp['da']) for p in g[[g[:, 0].argmin(), g[:, 0].argmax()]]]
+        length = np.linalg.norm(ends[1] - ends[0])
+        d = (ends[1] - ends[0]) / length
+        t = 0
+        while t < length:
+            lines.append((ends[0] + t * d, ends[0] + min(t + DASH[0], length) * d))
+            t += sum(DASH)
+    return shapes, reveals, lines
 
 
 # --- glTF ---
 
 
-def mesh_data(polys):
-    """Flat-shaded triangles of one convex solid, polygons turned to face outwards."""
-    centre = np.mean([p for poly in polys for p in poly], axis=0)
-    pos, nrm, idx = [], [], []
-    for poly in polys:
-        pts = np.array(poly, float)
-        n = np.cross(pts[1] - pts[0], pts[2] - pts[0])
-        if np.linalg.norm(n) < 1e-9:
-            n = np.cross(pts[2] - pts[0], pts[3] - pts[0])
-        if np.dot(n, pts.mean(axis=0) - centre) < 0:
-            pts, n = pts[::-1], -n
-        n = n / (np.linalg.norm(n) or 1)
-        start = len(pos)
-        for p in pts:
-            pos.append(to_gltf(p))
-            nrm.append(to_gltf(n))
-        # to_gltf() is a reflection, which turns counter-clockwise into clockwise: reverse back
-        for i in range(1, len(pts) - 1):
-            idx += [start, start + i + 1, start + i]
-    return np.array(pos, np.float32), np.array(nrm, np.float32), np.array(idx, np.uint32)
+def face_role(name, poly, n, reveals, eps=0.01):
+    """f, s or w: the colour of a face (see ROLES); a face inside an opening is a reveal, in stroke colour."""
+    c = np.mean(poly, axis=0)
+    if abs(n[1]) < 0.9 and any(lo - eps <= c[0] <= hi + eps and b0 - eps <= c[1] <= b1 + eps and zl - eps <= c[2] <= zh + eps
+                               for lo, hi, b0, b1, zl, zh in reveals.get(name, [])):
+        return 's'
+    axis = int(np.argmax(abs(n)))
+    return (ROLES[name] + ROLES[name][-1])[2 - axis if abs(n[axis]) > 0.9 else 3]
+
+
+def mesh_data(name, solids, reveals):
+    """{role: (positions, normals, indices)}: flat-shaded triangles, faces turned outwards (solids are convex)."""
+    out = {}
+    for solid in solids:
+        centre = np.mean([p for poly in solid for p in poly], axis=0)
+        for poly in solid:
+            pts = np.array(poly, float)
+            n = np.cross(pts[1] - pts[0], pts[2] - pts[0])
+            if np.linalg.norm(n) < 1e-9:
+                n = np.cross(pts[2] - pts[0], pts[3] - pts[0])
+            if np.dot(n, pts.mean(axis=0) - centre) < 0:
+                pts, n = pts[::-1], -n
+            n = n / (np.linalg.norm(n) or 1)
+            pos, nrm, idx = out.setdefault(solid.role or face_role(name, pts, n, reveals), ([], [], []))
+            start = len(pos)
+            pos += [to_gltf(p) for p in pts]
+            nrm += [to_gltf(n)] * len(pts)
+            # to_gltf() is a reflection, which turns counter-clockwise into clockwise: reverse back
+            for i in range(1, len(pts) - 1):
+                idx += [start, start + i + 1, start + i]
+    return {role: (np.array(p, np.float32), np.array(n, np.float32), np.array(i, np.uint32))
+            for role, (p, n, i) in out.items()}
 
 
 def to_gltf(p):
@@ -244,45 +398,42 @@ def to_gltf(p):
     return (p[1], p[2], -p[0])
 
 
-def write_glb(path, elements):
+def write_glb(path, shapes, reveals, lines):
+    """One node per element and face colour, named be<n>-<role>, extras {be, role}; and the dashed lines."""
     gltf = {'asset': {'version': '2.0', 'generator': 'scripts/axonometry_gltf.py'},
-            'scene': 0, 'scenes': [{'nodes': []}], 'nodes': [], 'meshes': [], 'materials': [],
-            'accessors': [], 'bufferViews': [], 'buffers': []}
+            'scene': 0, 'scenes': [{'nodes': []}], 'nodes': [], 'meshes': [], 'accessors': [], 'bufferViews': [],
+            'buffers': [], 'materials': [{'name': role, 'pbrMetallicRoughness': {
+                'baseColorFactor': [v, v, v, 1], 'metallicFactor': 0, 'roughnessFactor': 1}}
+                for role, v in (('f', 0.871), ('s', 0.604), ('w', 1), ('lines', 0))]}  # linear #f0f0f0, #cdcdcd
     blob = b''
 
-    def view(data, target):
+    def accessor(data, target, kind):
         nonlocal blob
         blob += b'\0' * (-len(blob) % 4)
-        gltf['bufferViews'].append({'buffer': 0, 'byteOffset': len(blob), 'byteLength': len(data),
+        gltf['bufferViews'].append({'buffer': 0, 'byteOffset': len(blob), 'byteLength': data.nbytes,
                                     'target': target})
-        blob += data
-        return len(gltf['bufferViews']) - 1
+        blob += data.tobytes()
+        acc = {'bufferView': len(gltf['bufferViews']) - 1, 'componentType': 5126 if kind == 'VEC3' else 5125,
+               'count': len(data), 'type': kind}
+        if target == 34962:
+            acc.update(min=data.min(0).tolist(), max=data.max(0).tolist())
+        gltf['accessors'].append(acc)
+        return len(gltf['accessors']) - 1
 
-    for name, solids in elements:
-        pos, nrm, idx = [], [], []
-        for polys in solids:
-            p, n, i = mesh_data(polys)
-            idx.append(i + sum(len(x) for x in pos))
-            pos.append(p)
-            nrm.append(n)
-        pos, nrm, idx = np.concatenate(pos), np.concatenate(nrm), np.concatenate(idx)
-        acc = len(gltf['accessors'])
-        gltf['accessors'] += [
-            {'bufferView': view(pos.tobytes(), 34962), 'componentType': 5126, 'count': len(pos),
-             'type': 'VEC3', 'min': pos.min(0).tolist(), 'max': pos.max(0).tolist()},
-            {'bufferView': view(nrm.tobytes(), 34962), 'componentType': 5126, 'count': len(nrm),
-             'type': 'VEC3'},
-            {'bufferView': view(idx.tobytes(), 34963), 'componentType': 5125, 'count': len(idx),
-             'type': 'SCALAR'},
-        ]
-        grey = 0.08 if name in DARK else 0.9
-        gltf['materials'].append({'name': name, 'pbrMetallicRoughness': {
-            'baseColorFactor': [grey, grey, grey, 1], 'metallicFactor': 0, 'roughnessFactor': 0.9}})
-        gltf['meshes'].append({'name': name, 'primitives': [{
-            'attributes': {'POSITION': acc, 'NORMAL': acc + 1}, 'indices': acc + 2,
-            'material': len(gltf['materials']) - 1}]})
-        gltf['nodes'].append({'name': name, 'mesh': len(gltf['meshes']) - 1})
+    def node(name, primitive, extras):
+        gltf['meshes'].append({'name': name, 'primitives': [primitive]})
+        gltf['nodes'].append({'name': name, 'mesh': len(gltf['meshes']) - 1, 'extras': extras})
         gltf['scenes'][0]['nodes'].append(len(gltf['nodes']) - 1)
+
+    for name, solids in sorted(shapes.items(), key=lambda x: int(x[0][2:])):
+        for role, (pos, nrm, idx) in mesh_data(name, solids, reveals).items():
+            node(f'{name}-{role}', {'attributes': {'POSITION': accessor(pos, 34962, 'VEC3'),
+                                                   'NORMAL': accessor(nrm, 34962, 'VEC3')},
+                                    'indices': accessor(idx, 34963, 'SCALAR'), 'material': 'fsw'.index(role)},
+                 {'be': name, 'role': role})
+    pos = np.array([to_gltf(p) for seg in lines for p in seg], np.float32)
+    node('lines', {'attributes': {'POSITION': accessor(pos, 34962, 'VEC3')}, 'mode': 1, 'material': 3},
+         {'role': 'lines'})
 
     blob += b'\0' * (-len(blob) % 4)
     gltf['buffers'].append({'byteLength': len(blob)})
@@ -295,7 +446,5 @@ def write_glb(path, elements):
 
 
 if __name__ == '__main__':
-    elements = [(n, shapes(n, k)) for n, k in sorted(BOX.items(), key=lambda x: int(x[0][2:]))]
-    for n, k in sorted(BOX.items(), key=lambda x: int(x[0][2:])):
-        print(n, {key: round(v, 2) for key, v in k.items()})
-    write_glb('src/assets/axonometry.glb', elements)
+    write_glb('src/assets/axonometry.glb',
+              *build(read_faces(sys.argv[1] if len(sys.argv) > 1 else '../data/work/EPFL_AREMA_WEB_AXO_DEF.ai')))

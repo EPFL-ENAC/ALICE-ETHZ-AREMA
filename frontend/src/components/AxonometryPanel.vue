@@ -1,7 +1,7 @@
 <template>
   <div>
     <div v-if="hasBuildingElements" class="text-center">
-      <div class="q-mb-sm">
+      <div class="q-mb-sm print-hide">
         <q-btn-toggle
           v-model="view"
           dense
@@ -15,9 +15,10 @@
           @click.stop
         />
       </div>
-      <Axonometry3D v-if="view === '3d'" :colors="beColors" @hover="onBeHover" />
+      <Axonometry3D v-if="view === '3d'" class="print-hide" :colors="beColors" @hover="onBeHover" />
+      <!-- kept mounted with the 3D view, hidden on screen only, so that it is the one printed -->
       <Axonometry
-        v-else
+        :class="{ 'screen-hide': view === '3d' }"
         style="max-height: 800px"
         @mouseover="onSvgClick"
         @click="onSvgClick"
@@ -295,6 +296,12 @@ function onBeHover(beId: string) {
 </script>
 
 <style scoped>
+@media screen {
+  .screen-hide {
+    display: none;
+  }
+}
+
 :deep(.el-be1) {
   cursor: var(--cursor-be1);
 }

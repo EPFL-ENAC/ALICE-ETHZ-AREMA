@@ -34,8 +34,9 @@ let resizeObserver: ResizeObserver | undefined;
 const scene = new THREE.Scene();
 const camera = new THREE.OrthographicCamera();
 const raycaster = new THREE.Raycaster();
+// one mesh per element and face colour, userData { be: 'be5', role: 'f' | 's' | 'w' }: the colours the
+// drawing gives faces, filled with the element's fill or stroke colour, or white
 const meshes: THREE.Mesh[] = [];
-const edges: Record<string, THREE.LineSegments> = {};
 let frameSize = 1;
 let downAt: { x: number; y: number } | undefined;
 
@@ -59,10 +60,15 @@ function resize() {
 
 function applyColors() {
   for (const mesh of meshes) {
-    const c = props.colors[mesh.name];
+    const c = props.colors[mesh.userData.be];
     if (!c) continue;
-    (mesh.material as THREE.MeshLambertMaterial).color.set(c.fill);
-    (edges[mesh.name]?.material as THREE.LineBasicMaterial).color.set(c.stroke);
+    const role = mesh.userData.role;
+    (mesh.material as THREE.MeshBasicMaterial).color.set(
+      role === 'f' ? c.fill : role === 's' ? c.stroke : '#ffffff',
+    );
+    ((mesh.children[0] as THREE.LineSegments).material as THREE.LineBasicMaterial).color.set(
+      c.stroke,
+    );
   }
   render();
 }
@@ -76,7 +82,7 @@ function pick(evt: PointerEvent | MouseEvent): string {
     -((evt.clientY - rect.top) / rect.height) * 2 + 1,
   );
   raycaster.setFromCamera(pointer, camera);
-  return raycaster.intersectObjects(meshes, false)[0]?.object.name ?? '';
+  return raycaster.intersectObjects(meshes, false)[0]?.object.userData.be ?? '';
 }
 
 function onPointerDown(evt: PointerEvent) {
@@ -112,16 +118,17 @@ onMounted(async () => {
   renderer.setPixelRatio(window.devicePixelRatio);
   el.appendChild(renderer.domElement);
 
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x888888, 2.5));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.5);
-  sun.position.set(1, 2, 1.5);
-  scene.add(sun);
-
   const gltf = await new GLTFLoader().loadAsync(glbUrl);
   if (!renderer) return; // unmounted while loading
   gltf.scene.traverse((obj) => {
+    if (obj.userData.role === 'lines') {
+      // the dashed lines, lighter than the drawing's black so that they do not outweigh the model
+      ((obj as THREE.LineSegments).material as THREE.LineBasicMaterial).color.set('#999999');
+      return;
+    }
     if (!(obj instanceof THREE.Mesh)) return;
-    obj.material = new THREE.MeshLambertMaterial({
+    // unlit, so that the colours are the drawing's
+    obj.material = new THREE.MeshBasicMaterial({
       polygonOffset: true, // keeps the edges drawn on top of the faces
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
@@ -131,7 +138,6 @@ onMounted(async () => {
       new THREE.LineBasicMaterial(),
     );
     obj.add(lines);
-    edges[obj.name] = lines;
     meshes.push(obj);
   });
   scene.add(gltf.scene);
