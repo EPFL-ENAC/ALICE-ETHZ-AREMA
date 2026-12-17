@@ -238,9 +238,8 @@ const beColors = computed(() => {
   return colors;
 });
 
-const hasBuildingElements = computed(
-  () => props.building.building_elements && props.building.building_elements.length > 0,
-);
+// elements without a type, or with one the drawing has no shape for, would leave it all grey
+const hasBuildingElements = computed(() => beTypes.value.length > 0);
 const buildingElements = computed<BuildingElement[]>(() => {
   return props.building.building_elements?.map((be) => be) || [];
 });
